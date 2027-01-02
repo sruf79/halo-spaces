@@ -228,7 +228,7 @@ test("Ordnerliste Pfeil rechts: erstes Kind ausgeblendet, das zweite sichtbare w
   const { folderSideTarget } = lade();
   const k1 = seitenZeile("k1"), k2 = seitenZeile("k2");
   const lokal = seitenZeile("Lokal", { offen: true, kinder: [k1, k2] });
-  assert.equal(folderSideTarget([lokal, k2], lokal, true), k2);
+  assert.ok(folderSideTarget([lokal, k2], lokal, true) === k2);
 });
 
 test("Ordnerliste Pfeil rechts: erstes Kind sichtbar, zugeklappt oder ohne Kinder lässt Thunderbird machen", () => {
@@ -245,7 +245,7 @@ test("Ordnerliste Pfeil rechts: erstes Kind sichtbar, aber ein anderes Kind steh
   const { folderSideTarget } = lade();
   const k1 = seitenZeile("k1"), k2 = seitenZeile("k2");
   const lokal = seitenZeile("Lokal", { offen: true, kinder: [k1, k2] });
-  assert.equal(folderSideTarget([lokal, k2, k1], lokal, true), k2);
+  assert.ok(folderSideTarget([lokal, k2, k1], lokal, true) === k2);
 });
 
 test("Ordnerliste Pfeil rechts: alle Kinder ausgeblendet, nichts wird gewählt", () => {
@@ -260,7 +260,7 @@ test("Ordnerliste Pfeil links: ausgeblendete Elternzeile wird übersprungen, das
   const konto = seitenZeile("Konto");
   const gmail = seitenZeile("[Gmail]", { eltern: konto });
   const wichtig = seitenZeile("Wichtig", { eltern: gmail });
-  assert.equal(folderSideTarget([konto, wichtig], wichtig, false), konto);
+  assert.ok(folderSideTarget([konto, wichtig], wichtig, false) === konto);
 });
 
 test("Ordnerliste Pfeil links: sichtbare Elternzeile, offene Zeile mit Kindern lässt Thunderbird machen", () => {
@@ -344,12 +344,14 @@ test("Ordnerliste Outbox: das Alter zählt je Mail, Fehlschlag und liegende Mail
 test("Ordnerliste: „On My Mac“ gilt als leer, wenn nur im Postausgang Mails liegen", () => {
   const { CardEnhancer, context } = lade();
   context.Ci.nsMsgFolderFlags.Queue = 0x800;
+  context.Ci.nsMsgFolderFlags.Trash = 0x100;
   const ich = Object.assign(Object.create(CardEnhancer.prototype), {
     isSearchFolder: () => false, isStarredFolder: () => false, isScheduledFolder: () => false,
   });
   const ordner = (mails, flags = 0, hasSubFolders = false) => ({ flags, hasSubFolders, getTotalMessages: () => mails });
-  const Q = 0x800;
-  assert.equal(ich.localIsEmpty({ subFolders: [ordner(0), ordner(2, Q)] }), true);
+  const Q = 0x800, T = 0x100;
+  assert.equal(ich.localIsEmpty({ subFolders: [ordner(0, T), ordner(2, Q)] }), true);
+  assert.equal(ich.localIsEmpty({ subFolders: [ordner(0), ordner(2, Q)] }), false, "eigener Ordner zählt auch leer");
   assert.equal(ich.localIsEmpty({ subFolders: [ordner(1), ordner(2, Q)] }), false);
   assert.equal(ich.localIsEmpty({ subFolders: [ordner(2, Q, true)] }), false);
 });

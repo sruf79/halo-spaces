@@ -101,6 +101,25 @@ function conversationSegment(view, i, m) {
   return seg;
 }
 
+// Hat die Unterhaltung mit Anfang an Zeile index eigene Mails, die in der Unterhaltung an Zeile before fehlen? Dann ist
+// ihr Anfang keine bloße Kopie: ausgeblendet wären zugeklappt auch die Antworten weg. Gilt auf- wie zugeklappt, sonst
+// verschwände die Karte beim Aufklappen
+function hasOwnReplies(view, index, before) {
+  try {
+    if (!view.isContainer(index)) {
+      return false;
+    }
+    const ids = i => {
+      const thread = view.getThreadContainingIndex(i);
+      return Array.from({ length: thread.numChildren }, (_, n) => thread.getChildHdrAt(n)?.messageId || "");
+    };
+    const known = new Set(ids(before));
+    return ids(index).some(id => !id || !known.has(id));
+  } catch {
+    return false; // gewollt: Unterhaltung nicht lesbar, dann zählt nur die Message-ID
+  }
+}
+
 // Doppelte ohne Merkliste: in der Konversation rückwärts bis zu ihrem Anfang
 // (Ebene 0); eine eigenständige Kopie (Ebene 0) mit dem Anfang der vorigen
 // Konversation vergleichen (gleiches Datum, steht direkt davor) – höchstens
@@ -113,7 +132,7 @@ function duplicateScan(view, index, top, id) {
       }
       const root = !view.getLevel(i);
       if ((!top || root) && view.getMsgHdrAt(i)?.messageId == id) {
-        return true;
+        return !(top && hasOwnReplies(view, index, i));
       }
       if (root) {
         return false;
@@ -160,7 +179,7 @@ function isDuplicateAt(view, index, memo) {
       }
     }
     if (top) {
-      return seg.root >= 0 && index - seg.root <= 500 && seg.ids[0] == id;
+      return seg.root >= 0 && index - seg.root <= 500 && seg.ids[0] == id && !hasOwnReplies(view, index, seg.root);
     }
     // letzte frühere Zeile mit derselben Message-ID, höchstens 500 Zeilen zurück
     const earlier = s => {
@@ -315,6 +334,21 @@ function archiveResult(archiver, hdrs, succeeded = status => Components.isSucces
 // Fluent-Schlüssel der Fehlermeldung wie Thunderbird (mailCommon.js, ab 163)
 function archiveErrorId(result, folderMissing) {
   return folderMissing !== undefined && result === folderMissing ? "archive-folder-missing" : "archive-message-error";
+}
+
+// Markierter Text in der Mailansicht einer Karte zum Zitieren (Promise), wie Thunderbirds _composeMsgByType;
+// null: Einstellung aus oder nicht abfragbar
+function cardSelection(view) {
+  try {
+    const browser = view.getMessagePaneBrowser?.();
+    if (!browser || browser.isRemoteBrowser || !Services.prefs.getBoolPref("mailnews.reply_quoting_selection", false)) {
+      return null;
+    }
+    return browser.browsingContext.currentWindowGlobal.getActor("MailMessage").sendQuery("MailMessage:GetSelectionForQuoting");
+  } catch (e) {
+    debugLog("card selection", String(e).slice(0, 120));
+    return null;
+  }
 }
 
 // Steht die Umleitung der Mailbefehle auf Karten? Nur mit Thunderbirds
@@ -632,13 +666,17 @@ class EnhancerMailkarten {
   }
 
   // Lokale Ordner nur zusammenklappen, wenn darin nichts Eigenes liegt
-  // (nur leere Standardordner) – POP3-Konten mit globalem Posteingang,
+  // (nur leere Standardordner, erkannt am Ordnertyp; ein eigener Ordner zählt
+  // auch leer, sonst ließe sich nichts hineinlegen) – POP3-Konten mit globalem Posteingang,
   // Archive oder Filterziele dort bleiben sichtbar. Der eigene Suchordner
   // zählt nicht – er behält nach einer Suche die Trefferzahl; gespeicherte
   // Suchen des Nutzers zählen weiter. Der Postausgang allein zählt nicht, er
   // steht unter den Favoriten (outboxStep)
   localIsEmpty(root) {
-    return !root || root.subFolders.every(f => this.isSearchFolder(f) || this.isStarredFolder(f) || this.isScheduledFolder(f) || (!f.hasSubFolders && (f.getTotalMessages(false) == 0 || !!(f.flags & Ci.nsMsgFolderFlags.Queue))));
+    const F = Ci.nsMsgFolderFlags;
+    const standard = F.Inbox | F.Drafts | F.Templates | F.SentMail | F.Archive | F.Junk | F.Trash;
+    return !root || root.subFolders.every(f => this.isSearchFolder(f) || this.isStarredFolder(f) || this.isScheduledFolder(f) ||
+      (!f.hasSubFolders && (!!(f.flags & F.Queue) || (!!(f.flags & standard) && f.getTotalMessages(false) == 0))));
   }
 
   isSearchFolder(folder) {
@@ -729,7 +767,7 @@ class EnhancerMailkarten {
     const out = [];
     for (const account of MailServices.accounts.accounts) {
       const server = account.incomingServer;
-      if (!server || !["imap", "pop3", "ews"].includes(server.type)) {
+      if (!server || !["imap", "pop3", "ews", "graph"].includes(server.type)) {
         continue;
       }
       try {
@@ -973,16 +1011,21 @@ class EnhancerMailkarten {
   }
 
   // geplante Mails zählen (scheduledCount) und die Ordnerlisten nachziehen, wenn
-  // sich etwas geändert hat; Aufrufe während eines Durchgangs ergeben genau einen weiteren
+  // sich etwas geändert hat; Aufrufe während eines Durchgangs ergeben genau einen weiteren. War ein Ordner nicht lesbar
+  // (beim Start), von selbst noch einmal: nach 2 s, dann in doppelten Abständen, höchstens sechsmal (ein Ordner kann
+  // auf Dauer unlesbar sein)
   async countScheduled() {
     if (this.scheduledCounting) {
       this.scheduledAgain = true;
       return;
     }
     this.scheduledCounting = true;
+    clearTimeout(this.scheduledRetry);
+    let unread = false;
     try {
       do {
         this.scheduledAgain = false;
+        unread = false;
         const scope = await SendLater.draftFolders();
         let count = 0;
         for (const folder of scope) {
@@ -990,7 +1033,9 @@ class EnhancerMailkarten {
             for (const hdr of folder.msgDatabase.enumerateMessages()) {
               count += SendLater.plannedAt(hdr) ? 1 : 0;
             }
-          } catch {} // gewollt: Ordner noch ohne Datenbank, die nächste Runde sieht wieder nach
+          } catch {
+            unread = true; // Ordner noch ohne Datenbank: unten wird ein neuer Versuch angesetzt
+          }
         }
         const key = [count, ...scope.map(f => f.URI)].join("|");
         this.scheduledScope = scope;
@@ -1006,6 +1051,11 @@ class EnhancerMailkarten {
       log("scheduled count error", e);
     } finally {
       this.scheduledCounting = false;
+      if (!unread) {
+        this.scheduledTries = 0;
+      } else if (!this.scheduledEnded && (this.scheduledTries ||= 0) < 6) {
+        this.scheduledRetry = setTimeout(() => this.countScheduled(), 2000 * 2 ** this.scheduledTries++);
+      }
     }
   }
 
@@ -1425,7 +1475,7 @@ class EnhancerMailkarten {
     const rows = [{ key: "all", name: tr("All Mailboxes"), type: "inbox" }];
     for (const account of MailServices.accounts.accounts) {
       const server = account.incomingServer;
-      if (!server || !["imap", "pop3", "none", "ews", "owl"].includes(server.type)) {
+      if (!server || !["imap", "pop3", "none", "ews", "graph", "owl"].includes(server.type)) {
         continue;
       }
       const local = server.type == "none";
@@ -1635,9 +1685,14 @@ class EnhancerMailkarten {
         } else {
           a3.displayFolder(folder.URI);
         }
-        // frisch angelegt: die Ordnerliste hat die Zeile evtl. erst gleich
+        // frisch angelegt: die Ordnerliste hat die Zeile evtl. erst gleich (nur solange hier noch gesucht wird; ohne
+        // Text zählen die Kapseln, sonst öffnete sich der Suchordner nach dem Leeren wieder)
         if (!this.isSearchFolder(a3.gFolder)) {
-          top.setTimeout(() => this.mailSearchTerm == term && a3.displayFolder(folder.URI), 300);
+          top.setTimeout(() => {
+            if (this.mailSearchTerm == term && (term || this.mailSearchFilters.length) && this.ownsSearch(a3)) {
+              a3.displayFolder(folder.URI);
+            }
+          }, 300);
         }
       }
       this.clearSearchSelection(a3);
@@ -1931,7 +1986,11 @@ class EnhancerMailkarten {
     // fehlen Geburtstage. Kommt währenddessen eine Änderung, läuft danach
     // genau ein weiterer Abgleich
     let running = false, again = false;
+    let gone = false; // abgeschaltet oder abgebaut: kein Abgleich mehr, er legte den entfernten Kalender wieder an
     const run = async () => {
+      if (gone) {
+        return;
+      }
       if (running) {
         again = true;
         return;
@@ -1941,7 +2000,7 @@ class EnhancerMailkarten {
         do {
           again = false;
           await this.syncBirthdays().catch(e => log("birthdays error", e));
-        } while (again);
+        } while (again && !gone);
       } finally {
         running = false;
       }
@@ -1958,6 +2017,9 @@ class EnhancerMailkarten {
     // dann im kurzen Takt warten, bis sie steht, höchstens bis zum Abgleich
     let earlyTimer = null;
     const early = (tries = 0) => {
+      if (gone) {
+        return;
+      }
       try {
         const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
         if (cal.manager.wrappedJSObject?.mCache) {
@@ -1985,11 +2047,12 @@ class EnhancerMailkarten {
     // stünde er sonst sichtbar unter „Lokale Ordner“)
     const goodbye = addon => {
       if (addon.id == "mail-cards@sebastian.local") {
+        gone = true;
         this.removeBirthdayCalendar();
         this.removeSearchFolder();
         restorePersonalBookName();
         restoreUserPrefs();
-        EarlyTheme.remove().catch(e => log("early theme remove error", e));
+        Promise.resolve(EarlyTheme.syncing).then(() => EarlyTheme.remove()).catch(e => log("early theme remove error", e));
         ToolbarStart.forget();
       }
     };
@@ -2007,6 +2070,7 @@ class EnhancerMailkarten {
     const addonListener = { onDisabling: disabling, onUninstalling: disabling };
     AddonManager.addAddonListener(addonListener);
     this.restorers.push(() => {
+      gone = true;
       clearTimeout(timer);
       clearTimeout(earlyTimer);
       for (const topic of topics) {
@@ -2405,8 +2469,9 @@ class EnhancerMailkarten {
       for (const li of doc.querySelectorAll("#messageHeader li.header-recipient")) {
         const email = li.emailAddress || "";
         // bei eigenen Adressen (mehrere Identitäten, kein Kontakt) schreibt
-        // Thunderbird „Name <Adresse>“ – davon nur den Namen
-        let name = (li.displayName || "").trim().replace(/^"?(.*?)"?\s*<[^<>\s]+@[^<>\s]+>$/, "$1").trim();
+        // Thunderbird „Name <Adresse>“ – davon nur den Namen (eine andere Adresse gehört zum Namen und bleibt stehen)
+        let name = (li.displayName || "").trim().replace(/^"?(.*?)"?\s*<([^<>\s]+@[^<>\s]+)>$/,
+          (all, own, address) => (address.toLowerCase() == email.toLowerCase() ? own : all)).trim();
         if (email && li.id.startsWith("fromRecipient")) {
           name = senderLabel(name, email.toLowerCase());
         }
@@ -2578,7 +2643,7 @@ class EnhancerMailkarten {
         event.stopPropagation();
         try {
           if (card) {
-            this.cardAction(win, card, command);
+            this.cardAction(win, card, command, event);
           } else {
             win.commandController?.doCommand(command, event);
           }
@@ -2627,8 +2692,9 @@ class EnhancerMailkarten {
 
   // Kapsel in einer Karte der Konversation: Antworten, Allen antworten und
   // Weiterleiten öffnen das Verfassen-Fenster für genau diese Mail; Löschen
-  // legt nur sie in den Papierkorb (mit Rückgängig) und nimmt die Karte weg
-  cardAction(win, card, command) {
+  // legt nur sie in den Papierkorb (mit Rückgängig) und nimmt die Karte weg. event: Umschalttaste beim Antworten
+  // nimmt das andere Format (Text statt HTML)
+  cardAction(win, card, command, event) {
     const hdr = win.gMessage || card.__mcHdr;
     if (!hdr?.folder || (ANSWER_CMDS.has(command) && isDraft(hdr))) {
       return;
@@ -2640,6 +2706,11 @@ class EnhancerMailkarten {
     if (command == "cmd_deleteMessage") {
       // wird gerade archiviert: nicht zugleich in den Papierkorb
       if (card.parentNode?.parentNode?.__mcConversation?.archiving.has(`${hdr.folder.URI}#${hdr.messageKey}`)) {
+        return;
+      }
+      // im Papierkorb endgültig: Rückfrage wie Thunderbird und wie die Entf-Taste auf der Karte (cardRun in mailliste.js)
+      const { MailUtils } = ChromeUtils.importESModule("resource:///modules/MailUtils.sys.mjs");
+      if (!MailUtils.confirmDelete(false, { numSelected: 1, selection: { count: 1 }, hdrForFirstSelectedMessage: hdr }, hdr.folder)) {
         return;
       }
       hdr.folder.deleteMessages([hdr], userAction(msgWindow), false, false, null, true);
@@ -2662,13 +2733,26 @@ class EnhancerMailkarten {
       : command == "cmd_replyall" ? T.ReplyAll
       : command == "cmd_editAsNew" ? T.EditAsNew
       : command == "cmd_redirect" ? T.Redirect
+      : command == "cmd_replyGroup" ? T.ReplyToGroup
       : command == "cmd_replylist" ? T.ReplyToList
       : command == "cmd_forwardInline" ? T.ForwardInline
       : command == "cmd_forwardAttachment" ? T.ForwardAsAttachment
       : Services.prefs.getIntPref("mail.forward_message_mode", 2) == 0 ? T.ForwardAsAttachment : T.ForwardInline;
+    const format = event?.shiftKey ? Ci.nsIMsgCompFormat.OppositeOfDefault : Ci.nsIMsgCompFormat.Default;
     // wie Thunderbirds eigene Knöpfe (Identität, Rückfrage bei „no-reply“ …)
     if (typeof top?.ComposeMessage == "function") {
-      top.ComposeMessage(type, Ci.nsIMsgCompFormat.Default, hdr.folder, [uri]);
+      const view = card.querySelector?.(".mc-conv-browser")?.contentWindow;
+      const open = selection => top.ComposeMessage(type, format, hdr.folder, [uri], selection, !!view?.autodetectCharset);
+      // markierter Text der Karte: nur ihn zitieren (Thunderbird, _composeMsgByType); ohne Auskunft die ganze Mail
+      const quote = view?.gMessage && sameMail(view.gMessage, hdr) ? cardSelection(view) : null;
+      if (quote) {
+        quote.then(open, e => {
+          log("card selection error", e);
+          open();
+        });
+      } else {
+        open();
+      }
     } else {
       // ohne Hauptfenster die Identität der Mail selbst mitgeben, sonst
       // nähme das Verfassen-Fenster das Standardkonto
@@ -2679,7 +2763,7 @@ class EnhancerMailkarten {
       } catch (e) {
         debugLog("card action identity", String(e).slice(0, 120));
       }
-      MailServices.compose.OpenComposeWindow(null, hdr, uri, type, Ci.nsIMsgCompFormat.Default, identity || null, null, userAction(msgWindow));
+      MailServices.compose.OpenComposeWindow(null, hdr, uri, type, format, identity || null, null, userAction(msgWindow));
     }
   }
 
@@ -3007,7 +3091,7 @@ class EnhancerMailkarten {
       meta.__mcResize.observe(header);
     }
 
-    // Hinweis bei Verteilern (List-ID/List-Unsubscribe), nicht im Spam-Ordner;
+    // Hinweis bei Verteilern (List-ID/List-Unsubscribe), nicht bei Spam (Abmelden bestätigt dem Absender die Adresse);
     // der Code-Hinweis einer anderen Mail geht hier schon (der neue kommt bei „MsgLoaded“)
     doc.getElementById("mcListBanner")?.remove();
     const codeBanner = doc.getElementById("mcCodeBanner");
@@ -3016,20 +3100,16 @@ class EnhancerMailkarten {
     }
     const data = win.currentHeaderData || {};
     const isList = !!(data["list-id"] || data["list-unsubscribe"]);
-    let junk = false;
-    try {
-      junk = !!hdr.folder?.getFlag(Ci.nsMsgFolderFlags.Junk);
-    } catch {} // gewollt: Ordner nicht lesbar, dann wie kein Spam
-    if (!isList || junk) {
+    if (!isList || isJunkMail(hdr)) {
       return;
     }
-    const links = (data["list-unsubscribe"]?.headerValue || "").match(/<[^>]+>/g)?.map(l => l.slice(1, -1).trim()) || [];
+    const links = unsubscribeLinks(data["list-unsubscribe"]?.headerValue);
     const web = links.find(l => /^https:\/\//i.test(l));
     const mail = links.find(l => /^mailto:/i.test(l));
-    // schon abgemeldet (Ein-Klick bestätigt): je Verteiler gemerkt, gilt auch für
-    // weitere Mails desselben Verteilers
+    // schon abgemeldet (Ein-Klick bestätigt): je Verteiler und Konto gemerkt, gilt
+    // auch für weitere Mails desselben Verteilers an dieses Konto
     const listKey = unsubscribeKey(data, hdr);
-    const done = listKey && unsubscribedLists().includes(listKey);
+    const done = isUnsubscribed(data, hdr);
     // Knopf schon geklickt (Seite geöffnet oder Abmelde-Mail vorbereitet): bei
     // dieser Mail nicht wieder anbieten; ob abgemeldet, ist damit nicht bekannt
     const clickKey = "msg:" + hdr.messageId;
@@ -3125,7 +3205,13 @@ class EnhancerMailkarten {
           hide();
         }
       };
+      // Doppelklick: bis der Kopf gelesen und die Rückfrage beantwortet ist, zählt nur der erste Klick
+      let busy = false;
       unsub.addEventListener("click", async () => {
+        if (busy) {
+          return;
+        }
+        busy = true;
         try {
           // Ein-Klick-Abmeldung (RFC 8058): der Link erwartet einen POST – im
           // Browser geöffnet zeigt er nur eine leere Seite (z. B. Google).
@@ -3138,6 +3224,8 @@ class EnhancerMailkarten {
           }
         } catch (e) {
           log("unsubscribe error", e);
+        } finally {
+          busy = false;
         }
       });
       banner.append(unsub);

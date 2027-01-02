@@ -380,7 +380,14 @@ function hookTaskCards(win, restorers) {
     });
   };
   const startNewTask = (row, again = null) => {
-    const calendar = win.getSelectedCalendar?.();
+    let calendar = win.getSelectedCalendar?.();
+    // (gewählt ist noch ein Kalender ohne Aufgaben, in der Seitenleiste hier ausgeblendet: wie „+“ in die erste
+    // Liste, die Aufgaben aufnimmt, statt dass der Server jede Eingabe ablehnt)
+    if (calendar?.getProperty?.("capabilities.tasks.supported") === false) {
+      calendar = cal.manager.getCalendars().find(c => !c.getProperty("disabled") &&
+        c.getProperty("capabilities.tasks.supported") !== false &&
+        cal.acl.isCalendarWritable(c) && cal.acl.userCanAddItemsToCalendar(c));
+    }
     if (!calendar || calendar.readOnly || editing) {
       return false;
     }

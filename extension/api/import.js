@@ -477,10 +477,12 @@ const PstImport = {
     const SKIP = new Set(["fonttbl", "colortbl", "stylesheet", "info", "pict", "object", "header", "footer", "headerl",
       "headerr", "headerf", "footerl", "footerr", "footerf", "generator", "listtable", "listoverridetable", "rsidtbl",
       "themedata", "colorschememapping", "datastore", "latentstyles", "xmlnstbl", "fldinst"]);
-    const SIGN = { par: "\n", line: "\n", sect: "\n", row: "\n", tab: "\t", cell: "\t", emdash: "—", endash: "–",
+    const SIGN = { emspace: " ", enspace: " ", qmspace: " ", par: "\n", line: "\n", sect: "\n", row: "\n", tab: "\t", cell: "\t", emdash: "—", endash: "–",
       lquote: "‘", rquote: "’", ldblquote: "“", rdblquote: "”", bullet: "•" };
     // Windows-1252 für 0x80–0x9F (Anführungszeichen, Gedankenstriche, Euro), sonst Latin-1
     const W = "€\u0081‚ƒ„…†‡ˆ‰Š‹Œ\u008dŽ\u008f\u0090‘’“”•–—˜™š›œ\u009džŸ";
+    // Japanisch und Chinesisch (TextDecoder kennt sie nicht unter „windows-<Nummer>“)
+    const CJK = { 932: "shift_jis", 936: "gbk", 950: "big5" };
     const out = [], stack = [];
     let skip = false, off = false, uc = 1, drop = 0, cp = "windows-1252", bytes = [];
     // gesammelte \'xx-Bytes im Zeichensatz der Datei (auch Mehrbyte-Zeichensätze)
@@ -497,6 +499,17 @@ const PstImport = {
       }
       out.push(t);
       bytes = [];
+    };
+    // Endet bytes mit dem ersten Byte eines Zwei-Byte-Zeichens? Das zweite darf in RTF auch als Buchstabe dastehen („\'83A“)
+    const half = () => {
+      if (!/^(shift_jis|gbk|big5|windows-949)$/.test(cp)) {
+        return false;
+      }
+      let open = false;
+      for (const b of bytes) {
+        open = !open && b > 0x80 && b < 0xff && !(cp == "shift_jis" && b >= 0xa0 && b <= 0xdf);
+      }
+      return open;
     };
     const re = /\\([a-zA-Z]+)(-?\d+)? ?|\\'([0-9a-fA-F]{2})|\\([^a-zA-Z'])|([{}])|[\r\n]+|([^\\{}\r\n]+)/g;
     for (let m; (m = re.exec(rtf));) {
@@ -516,7 +529,7 @@ const PstImport = {
         } else if (word == "htmlrtf") {
           off = num !== "0"; // in RTF verpacktes HTML: Teile nur für die RTF-Anzeige auslassen
         } else if (word == "ansicpg" && num) {
-          cp = `windows-${num}`;
+          cp = CJK[num] || `windows-${num}`;
         } else if (word == "uc" && num) {
           uc = Math.max(0, +num);
         } else if (word == "u" && num) {
@@ -535,17 +548,28 @@ const PstImport = {
         } else if (!skip && !off) {
           bytes.push(parseInt(hex, 16));
         }
+      } else if (sym == "_") {
+        // geschützter Bindestrich
+        if (!skip && !off) {
+          flush();
+          out.push("-");
+        }
       } else if (sym) {
         if (sym == "*") {
           skip = true;
+        } else if (!skip && !off && "\\{}".includes(sym) && half()) {
+          bytes.push(sym.charCodeAt(0));
         } else if (!skip && !off) {
           flush();
           out.push(sym == "~" ? " " : sym == "\n" || sym == "\r" ? "\n" : "\\{}".includes(sym) ? sym : "");
         }
       } else if (text && !skip && !off) {
-        flush();
-        const cut = Math.min(drop, text.length);
+        let cut = Math.min(drop, text.length);
         drop -= cut;
+        if (cut < text.length && text.charCodeAt(cut) < 0x80 && half()) {
+          bytes.push(text.charCodeAt(cut++));
+        }
+        flush();
         out.push(text.slice(cut));
       }
     }
@@ -738,15 +762,7 @@ const PstImport = {
   },
   // dieselbe Ortszeit in der Zone tz als UTC-Zeitpunkt
   wallUtc(day, min, tz) {
-    const guess = Date.UTC(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8), 0, min);
-    const offset = t => {
-      const p = Object.fromEntries(new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "2-digit",
-        day: "2-digit", hour: "2-digit", minute: "2-digit", second: "2-digit" }).formatToParts(new Date(t)).map(x => [x.type, x.value]));
-      return Date.UTC(+p.year, +p.month - 1, +p.day, +p.hour, +p.minute, +p.second) - t;
-    };
-    let t = guess - offset(guess);
-    t = guess - offset(t);
-    return new Date(t);
+    return new Date(zoneInstant(tz, wallDateAt(+day.slice(0, 4), +day.slice(4, 6) - 1, +day.slice(6, 8), 0, min)));
   },
   // Termin als VEVENT. e: { uid, summary, start, end, allDay, location,
   // description, free, recur (siehe recur()), tzid (Zone für Serien) }; ohne
@@ -1726,7 +1742,7 @@ const ArchiveAccount = {
       try {
         parent.createSubfolder(name, null);
       } catch (e) {
-        log("archive folder", name, e);
+        log("archive folder", e); // ohne Namen: er ist privat
       }
       const { setTimeout } = this.timers();
       for (let i = 0; i < 50 && !f; i++) {
@@ -2094,7 +2110,8 @@ const ArchiveAccount = {
   },
   // Urteil je Ordner: „✓“ (ok) nur, wenn alles bestätigt ist; sonst genau ein Grund, der erste in dieser Reihenfolge.
   // f: readable (Liste lesbar), refreshed ("yes" | "no" | "offline" | "unsupported" | "unconfirmed"), server (Zahl am Server oder null),
-  // source (lokale Liste), archived (davon im Archiv), partial, short, copyFailed, stopped; absent: meldet der Server mehr
+  // source (lokale Liste), archived (davon im Archiv), partial, short, copyFailed, stopped; changed (Kontakte) und
+  // changedEvents (Termine): im Archiv mit anderem Inhalt; lists: Verteilerlisten, die nicht kopiert werden; absent: meldet der Server mehr
   // Mails als lokal, die Zahl der dort nicht gelöschten, die lokal fehlen (absentCount). 0: alle übrigen sind am Server nur
   // als gelöscht markiert; ohne sichere Zahl (null oder nicht angegeben) bleibt es bei „count-mismatch“
   verdict(f) {
@@ -2105,6 +2122,9 @@ const ArchiveAccount = {
       : f.partial > 0 ? "partial"
       : f.archived < f.source ? "missing"
       : f.short > 0 ? "short"
+      : f.changed > 0 ? "changed"
+      : f.changedEvents > 0 ? "changed-events"
+      : f.lists > 0 ? "lists"
       : f.stopped ? "stopped"
       : null;
     return { ok: !reason, reason };
@@ -2123,6 +2143,9 @@ const ArchiveAccount = {
       "missing": "not all in the archive",
       "partial": "incomplete messages",
       "short": "truncated copies",
+      "changed": "contacts differ from the archive",
+      "changed-events": "calendar entries differ from the archive",
+      "lists": "mailing lists not copied",
       "stopped": "stopped",
     }[reason] || "not copied");
   },
@@ -2283,6 +2306,54 @@ const ArchiveAccount = {
       return null;
     }
   },
+  // Inhalt einer Karte zum Vergleich von Quelle und Archiv: Zeilen der vCard ohne UID, REV und PRODID, nach Feldnamen
+  // geordnet (beim Speichern rückt die UID ans Ende; gleichnamige Felder behalten ihre Reihenfolge, die erste E-Mail ist
+  // die bevorzugte). null, wenn die Karte keine vCard hat
+  cardText(card) {
+    const name = line => /^[^:;]*/.exec(line)[0].toUpperCase();
+    const lines = card.toVCard?.().replace(/\r?\n[ \t]/g, "").split(/\r?\n/).filter(l => l && !/^(UID|REV|PRODID)$/.test(name(l)));
+    return lines ? lines.sort((a, b) => name(a) < name(b) ? -1 : name(a) > name(b) ? 1 : 0).join("\n") : null;
+  },
+  // Haben zwei Karten denselben Inhalt? Nicht vergleichbare gelten als verschieden
+  sameCard(a, b) {
+    try {
+      return this.cardText(a) === this.cardText(b);
+    } catch (e) {
+      log("archive compare card", e);
+      return false;
+    }
+  },
+  // Zahl der Karten, die das Archiv mit anderem Inhalt hat (seit dem letzten Lauf hier oder dort bearbeitet). Nicht
+  // vergleichbare zählen mit; überschrieben wird nichts. key: UID der Karte im Archiv (clashes)
+  changedCards(source, dest, key = c => c.UID) {
+    const byUid = new Map(dest.map(c => [c.UID, c]));
+    return source.filter(c => byUid.has(key(c)) && !this.sameCard(c, byUid.get(key(c)))).length;
+  },
+  // UIDs sind nur innerhalb eines Adressbuchs eindeutig: Steht dieselbe in einem früheren Buch des Laufs (seen: UID →
+  // Karte) mit anderem Inhalt, bekommt die Karte im Archiv eine eigene, aus dem Buch abgeleitete UID. So fehlt sie nicht,
+  // und der nächste Lauf erkennt sie wieder. Ergebnis: Karte → UID im Archiv, nur für diese Karten
+  clashes(source, dir, seen) {
+    const own = new Map();
+    for (const c of source) {
+      const first = seen.get(c.UID);
+      if (!first) {
+        seen.set(c.UID, c);
+      } else if (!this.sameCard(first, c)) {
+        own.set(c, `${c.UID}-${dir.UID}`);
+      }
+    }
+    return own;
+  },
+  // Kopie der Karte mit anderer UID (auch mit dem, was nicht in der vCard steht, z. B. PhotoName; „_…“ gehört zum Server).
+  // Was aus der vCard kommt (DisplayName, PrimaryEmail …), steht auch in properties, setProperty() lehnt es aber ab
+  cardAs(card, uid) {
+    const { VCardUtils, BANISHED_PROPERTIES } = ChromeUtils.importESModule("resource:///modules/VCardUtils.sys.mjs");
+    const copy = VCardUtils.vCardToAbCard(card.toVCard(), uid);
+    for (const { name, value } of card.properties) {
+      name.startsWith("_") || BANISHED_PROPERTIES.includes(name) || copy.setProperty(name, value);
+    }
+    return copy;
+  },
   // strict: ein nicht lesbarer Kalender (z. B. CalDAV-Server nicht erreichbar)
   // ist ein Fehler, keine leere Quelle – sonst zeigte er „0 ✓“
   async events(calendar, strict = false) {
@@ -2294,6 +2365,39 @@ const ArchiveAccount = {
       }
       return [];
     }
+  },
+  // Ist copy im Archiv noch dieselbe Fassung wie item? Verglichen wird der Inhalt, bei Serien auch jeder geänderte
+  // Einzeltermin; quittierte und verschobene Erinnerungen zählen nicht (jeder Kalender merkt sie sich selbst)
+  sameEvent(item, copy) {
+    const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+    const plain = i => {
+      const c = i.clone();
+      for (const [name] of [...c.properties]) {
+        if (/^X-MOZ-(LASTACK|SNOOZE-TIME)/.test(name)) {
+          c.deleteProperty(name);
+        }
+      }
+      c.alarmLastAck = null; // (X-MOZ-LASTACK steht in Thunderbird hier, nicht in properties)
+      return c;
+    };
+    const same = (a, b) => cal.item.compareContent(plain(a), plain(b));
+    const exceptions = i => new Map((i.recurrenceInfo?.getExceptionIds() || [])
+      .map(id => [id.nativeTime, i.recurrenceInfo.getExceptionFor(id)]));
+    const mine = exceptions(item), theirs = exceptions(copy);
+    return same(item, copy) && mine.size == theirs.size && [...mine].every(([id, x]) => theirs.has(id) && same(x, theirs.get(id)));
+  },
+  // Zahl der Termine und Aufgaben, die das Archiv in anderer Fassung hat; sonst wie changedCards
+  changedEvents(source, dest) {
+    const byId = new Map(dest.map(i => [i.id, i]));
+    return source.filter(i => {
+      const other = byId.get(i.id);
+      try {
+        return !!other && !this.sameEvent(i, other);
+      } catch (e) {
+        log("archive compare event", e);
+        return true;
+      }
+    }).length;
   },
   // lokales Adressbuch „<Konto> (Archiv)“ (vorhandenes wiederverwenden)
   targetBook(server) {
@@ -2321,13 +2425,14 @@ const ArchiveAccount = {
   // Kontakte und Termine kopieren, nur Neues (Vergleich über die UID)
   async runExtras(server, job, progress) {
     const extras = this.extras(server);
+    const seen = new Map(); // (Kontakte der bisherigen Bücher dieses Laufs, siehe clashes)
     let book = null, calendar = null;
     for (const x of extras) {
       if (job.stop) {
         return;
       }
       progress(x, { state: "busy", copied: 0 });
-      let total = 0, copied = 0, failed = false, archived = 0, read = false;
+      let total = 0, copied = 0, failed = false, archived = 0, read = false, changed = 0, changedEvents = 0, lists = 0;
       try {
         if (x.kind == "contacts") {
           book ||= this.targetBook(server);
@@ -2336,26 +2441,53 @@ const ArchiveAccount = {
           if (src && have) {
             total = src.length;
             read = true;
-            const { fresh } = this.newOnly(src, have, c => c.UID);
+            const own = this.clashes(src, x.source, seen);
+            const key = c => own.get(c) || c.UID;
+            const { fresh } = this.newOnly(src, have, key);
+            // schon Vorhandenes bleibt, wie es ist; weicht es ab oder fehlen Verteilerlisten, gibt es kein „✓“
+            changed = this.changedCards(src, have, key);
+            lists = x.source.childCards.filter(c => c.isMailList).length;
             for (const card of fresh) {
-              book.addCard(card);
-              copied++;
+              // ein abgelehnter Kontakt hält die folgenden nicht auf; ein „✓“ gibt es dann nicht
+              try {
+                book.addCard(own.has(card) ? this.cardAs(card, own.get(card)) : card);
+                copied++;
+              } catch (e) {
+                log("archive contact", e);
+                failed = true;
+              }
             }
             job.contacts += copied;
-            archived = total - this.newOnly(src, this.cards(book) || [], c => c.UID).fresh.length;
+            const now = this.cards(book) || [];
+            archived = total - this.newOnly(src, now, key).fresh.length;
+            // Thunderbird führt einen Kontakt schon im Speicher, wenn das Schreiben in die Datenbank scheitert; nach dem
+            // nächsten Start fehlt er. childCardCount zählt die Datenbank: weicht sie ab, kein „✓“, auch im nächsten Lauf
+            if (total && now.length != book.childCardCount) {
+              log("archive contacts not stored", now.length, book.childCardCount);
+              failed = true;
+            }
           }
         } else {
           calendar ||= this.targetCalendar(server);
           const src = await this.events(x.source, true);
           total = src.length;
           read = true;
-          const { fresh } = this.newOnly(src, await this.events(calendar), i => i.id);
+          const have = await this.events(calendar);
+          const { fresh } = this.newOnly(src, have, i => i.id);
+          // wie bei Kontakten: Vorhandenes bleibt, wie es ist; weicht es ab, gibt es kein „✓“
+          changedEvents = this.changedEvents(src, have);
           for (const item of fresh) {
             if (job.stop) {
               break;
             }
-            await calendar.addItem(item.clone());
-            copied++;
+            // wie bei Kontakten: ein abgelehnter Termin hält die folgenden nicht auf
+            try {
+              await calendar.addItem(item.clone());
+              copied++;
+            } catch (e) {
+              log("archive event", e);
+              failed = true;
+            }
           }
           job.events += copied;
           archived = total - this.newOnly(src, await this.events(calendar), i => i.id).fresh.length;
@@ -2366,7 +2498,7 @@ const ArchiveAccount = {
       }
       // (Kontakte und Termine kommen aus Thunderbirds lokalem Stand; ein Abruf vom Server gehört nicht zu diesem Lauf)
       const v = this.verdict({ readable: read, refreshed: "yes", server: null, source: total, archived, partial: 0, short: 0,
-        copyFailed: failed, stopped: job.stop });
+        changed, changedEvents, lists, copyFailed: failed, stopped: job.stop });
       job.results.push({ name: x.name, URI: x.URI, ok: v.ok, reason: v.reason });
       v.ok || job.failed.push(x.name);
       progress(x, { state: v.ok ? "done" : job.stop ? "stopped" : "failed", copied, total, archived, ok: v.ok, reason: v.reason });
@@ -2886,7 +3018,7 @@ ArchiveAccount.openWizard = function (mailWin, server) {
     doc.body.replaceChildren(h1, pickAccount, summary, list, note, buttons);
     const mb = n => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${Math.max(1, Math.round(n / 1e6))} MB`);
     const rows = new Map();
-    let phase = "overview";
+    let phase = "overview", waiting = false; // waiting: „Start“ gedrückt, während ein anderer Lauf noch endet
     const show = () => {
       pickAccount.value = current?.key || "";
       rows.clear();
@@ -2976,6 +3108,26 @@ ArchiveAccount.openWizard = function (mailWin, server) {
         return;
       }
       if (phase != "overview" || !current) {
+        return;
+      }
+      // Ein früherer Lauf endet erst nach seinem laufenden Ordner, run() begänne solange nichts: sagen, warum, und
+      // danach die Übersicht neu rechnen („Start“ bleibt benutzbar)
+      if (ArchiveAccount.running) {
+        summary.textContent = tr("An account is still being archived. You can start when that is finished.");
+        if (!waiting) {
+          waiting = true;
+          const recheck = () => {
+            if (gone() || phase != "overview") {
+              waiting = false;
+            } else if (ArchiveAccount.running) {
+              mailWin.setTimeout(recheck, 1000);
+            } else {
+              waiting = false;
+              show();
+            }
+          };
+          mailWin.setTimeout(recheck, 1000);
+        }
         return;
       }
       phase = "running";

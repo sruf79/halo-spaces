@@ -35,7 +35,8 @@ scrollbar {
 /* Mail ohne Dunkelumfärbung im dunklen Fenster (Schalter im Mailkopf aus): die
    Mail ist weiß, der Griff dunkel wie im hellen Fenster (sonst weiß auf weiß) */
 @-moz-document url-prefix("imap:"), url-prefix("mailbox:"), url-prefix("news:"),
-               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:") {
+               url-prefix("nntp:"), url-prefix("ews:"), url-prefix("owl:"),
+               url-prefix("x-moz-ews:"), url-prefix("x-moz-graph:") {
   @media (prefers-color-scheme: dark) and (not -moz-pref("mail.dark-reader.enabled")) {
     scrollbar {
       --mt-scroll-thumb: rgba(0, 0, 0, 0.42);

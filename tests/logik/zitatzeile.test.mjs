@@ -10,8 +10,9 @@ const name = line => x.quoteAttribution(line)?.name;
 const knoten = (nodeType, props) => ({ nodeType, firstChild: null, nextSibling: null, ...props });
 const txt = data => knoten(3, { data });
 const el = (localName, ...kinder) => {
-  kinder.forEach((k, i) => { k.nextSibling = kinder[i + 1] || null; });
-  return knoten(1, { localName, firstChild: kinder[0] || null });
+  const e = knoten(1, { localName, firstChild: kinder[0] || null, closest: tag => (localName == tag ? e : e.parentElement?.closest(tag) || null) });
+  kinder.forEach((k, i) => { k.nextSibling = kinder[i + 1] || null; k.parentElement = e; });
+  return e;
 };
 
 test("Zitatzeile: Verfasser aus den üblichen Formen der Sprachen", () => {
@@ -50,14 +51,14 @@ test("Zitatzeile: Textmail – Schnitt hinter dem eigenen Text, auch mit verlink
   const quote = el("blockquote", txt("alt"));
   const pre = el("pre", txt("Ja, gern.\n\nOn 29.12.26 09:16, Ben Muster wrote:\n"));
   let lead = x.quoteLeadIn(el("body", el("div", pre, quote)), quote);
-  assert.equal(lead.node, pre.firstChild);
+  assert.ok(lead.node === pre.firstChild);
   assert.equal(lead.offset, "Ja, gern.".length);
   assert.equal(lead.name, "Ben Muster");
 
   const own = txt("Ja, gern."), br = el("br"), q2 = el("blockquote", txt("alt"));
   const body = el("body", own, br, txt("On 29.12.26 09:16, Ben Muster <"), el("a", txt("ben@example.invalid")), txt("> "), el("br"), txt("wrote:"), el("br"), q2);
   lead = x.quoteLeadIn(body, q2);
-  assert.equal(lead.node, br);
+  assert.ok(lead.node === br);
   assert.equal(lead.name, "Ben Muster");
 
   const q3 = el("blockquote", txt("alt"));

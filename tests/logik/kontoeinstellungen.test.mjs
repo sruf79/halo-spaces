@@ -150,7 +150,7 @@ test("Kontoeinstellungen: eingebettete Seite samt Tab wird gefunden", () => {
   const found = embeddedAccountPage(win);
   assert.equal(found.aw, aw);
   assert.equal(found.tab, prefsTab);
-  assert.equal(found.browserEl, browserEl);
+  assert.ok(found.browserEl === browserEl);
   assert.equal(embeddedAccountPage(fenster(aw, { eingebettet: false }).win), null);
   assert.equal(embeddedAccountPage(null), null);
 });

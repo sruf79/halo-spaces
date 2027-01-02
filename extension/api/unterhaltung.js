@@ -47,8 +47,22 @@ function isDraft(hdr) {
 }
 
 // Befehle, die eine Mail beantworten oder an andere weitergeben – auf einen Entwurf gehen sie nie
-const ANSWER_CMDS = new Set(["cmd_reply", "cmd_replySender", "cmd_replyall", "cmd_replylist", "cmd_forward", "cmd_forwardInline",
-  "cmd_forwardAttachment", "cmd_redirect"]);
+const ANSWER_CMDS = new Set(["cmd_reply", "cmd_replySender", "cmd_replyall", "cmd_replyGroup", "cmd_replylist", "cmd_forward",
+  "cmd_forwardInline", "cmd_forwardAttachment", "cmd_redirect"]);
+
+// Passt „Antwort an Newsgroup“ bzw. „Antwort an Liste“ zur Mail der Karte (wie Thunderbirds isCommandEnabled: Ordner
+// einer Newsgroup oder Kopf Newsgroups; Kopf List-Post)? undefined: Köpfe der Karte noch nicht geladen; andere
+// Befehle passen immer
+function answerFits(command, card) {
+  if (command != "cmd_replyGroup" && command != "cmd_replylist") {
+    return true;
+  }
+  if (command == "cmd_replyGroup" && card.__mcHdr?.folder?.flags & Ci.nsMsgFolderFlags.Newsgroup) {
+    return true;
+  }
+  const headers = card.querySelector?.(".mc-conv-browser")?.contentWindow?.currentHeaderData;
+  return headers && Object.keys(headers).length ? !!headers[command == "cmd_replyGroup" ? "newsgroups" : "list-post"] : undefined;
+}
 
 // Ziel von Antworten und Weiterleiten in der Konversation: die angeklickte
 // Karte, sonst die neueste Mail, die kein Entwurf ist (beim Öffnen ist keine
@@ -1544,12 +1558,26 @@ class ConversationCards {
       fit();
       const mp = browserEl.contentDocument?.getElementById("messagepane");
       const iw = mp?.contentWindow;
+      // Bilder laden nach, Zitate klappen auf: Höhe mitführen. Lädt die Mail neu (z. B. „Externe Inhalte laden“),
+      // hat sie ein neues Dokument: dann dieses beobachten, sonst wüchse die Karte nicht mehr mit
+      const watchText = () => {
+        const w = mp?.contentWindow, root = w?.document?.documentElement;
+        if (root && mp.__mcFitRoot != root) {
+          mp.__mcFitRoot = root;
+          try {
+            mp.__mcFitWatch?.disconnect();
+          } catch {
+            // das alte Dokument ist schon abgebaut („dead object“), sein Beobachter mit ihm
+          }
+          mp.__mcFitWatch = new w.ResizeObserver(fit);
+          mp.__mcFitWatch.observe(root);
+        }
+      };
+      watchText();
       if (iw && !mp.__mcFit) {
         mp.__mcFit = true;
-        // Bilder laden nach, Zitate klappen auf: Höhe mitführen – ebenso, wenn
-        // die Anhangsliste erst nach dem Laden ihre Höhe bekommt (sonst war bei
-        // einem Anhang die Dateizeile abgeschnitten) und Kopf
-        new iw.ResizeObserver(fit).observe(iw.document.documentElement);
+        // ebenso, wenn die Anhangsliste erst nach dem Laden ihre Höhe bekommt (sonst
+        // war bei einem Anhang die Dateizeile abgeschnitten) und Kopf
         const cdoc = browserEl.contentDocument;
         const ro = new browserEl.contentWindow.ResizeObserver(fit);
         for (const id of ["attachmentView", "attachmentList", "messageHeader"]) {
@@ -1559,7 +1587,10 @@ class ConversationCards {
           }
         }
         new browserEl.contentWindow.MutationObserver(fit).observe(cdoc.getElementById("messagepanebox") || cdoc.documentElement, { childList: true });
-        mp.addEventListener("load", () => this.win.setTimeout(fit, 50), true);
+        mp.addEventListener("load", () => {
+          watchText();
+          this.win.setTimeout(fit, 50);
+        }, true);
       }
       this.win.setTimeout(fit, 300);
     }, true);
@@ -1572,7 +1603,7 @@ class ConversationCards {
 const QUOTE_WHEN = /\d{1,2}:\d{2}(?::\d{2})?|\d{4}-\d{2}-\d{2}|\d{1,2}[./-]\d{1,2}[./-](?:\d{4}|\d{2})|\d{1,2}\.?\s(?:de\s)?\p{L}{3,}\.?\s(?:de\s)?\d{4}|\p{L}{3,}\.?\s\d{1,2},?\s\d{4}/gu;
 
 function quoteAuthor(text) {
-  const name = (text || "").replace(/<[^<>]*>|\[mailto:[^\]]*\]/g, " ").replace(/\s+/g, " ").trim()
+  const name = (text || "").replace(/<[^<>]*>|\[mailto:[^\]]*\]/g, " ").replace(/\(\s*\)/g, " ").replace(/\s+/g, " ").trim()
     .replace(/^["'“„«]+\s*|\s*["'”“»]+$/g, "");
   const sure = name.length <= 60 && /^\p{L}/u.test(name) && !/[\d@:;<>]|,$|,.*,|\b(GMT|UTC|CET|CEST|MEZ|MESZ)\b/.test(name);
   return sure ? name : null;
@@ -1604,8 +1635,8 @@ function quoteAttribution(line) {
 }
 
 // Text von root bis vor stop, Zeilenumbrüche bei <br>, Blöcken und in <pre>;
-// parts: wo welcher Knoten beginnt (Zeichen für Zeichen wie im Knoten)
-function quoteText(root, stop = null) {
+// parts: wo welcher Knoten beginnt (Zeichen für Zeichen wie im Knoten). Statt der Elemente in skip steht \0
+function quoteText(root, stop = null, skip = []) {
   const block = /^(address|article|blockquote|body|center|dd|div|dl|dt|figure|footer|h[1-6]|header|hr|li|ol|p|pre|section|table|tbody|td|th|tr|ul)$/;
   const parts = [];
   let text = "";
@@ -1618,7 +1649,9 @@ function quoteText(root, stop = null) {
       if (c == stop) {
         return true;
       }
-      if (c.nodeType == 3) {
+      if (skip.includes(c)) {
+        add(c, "\n\0\n");
+      } else if (c.nodeType == 3) {
         add(c, pre ? c.data : c.data.replace(/[\r\n]/g, " "));
       } else if (c.nodeType == 1 && c.localName == "br") {
         add(c, "\n");
@@ -1635,8 +1668,19 @@ function quoteText(root, stop = null) {
     }
     return false;
   };
-  walk(root, root.localName == "pre");
+  walk(root, !!root.closest("pre"));
   return { text, parts };
+}
+
+// Gehören zwei Zeilen zu einer umbrochenen Zeile „On … wrote:“? Steht in der zweiten nur „wrote:“, immer; sonst nur mit
+// Uhrzeit und wenn die erste kein ganzer Satz ist („On 5 January 2027 I am away.“ über „Ben wrote:“ ist eigener Text)
+function quoteWrapped(first, second) {
+  if (/^\s*(?:wrote|a écrit|escribió|ha scritto) ?:\s*$/.test(second)) {
+    return true;
+  }
+  const line = first.trim();
+  const sentence = /[.!?…]["'”“»)]*$/.test(line) && !/\b[ap]\. ?m\.$/i.test(line);
+  return !sentence && /\d{1,2}:\d{2}/.test(`${first} ${second}`);
 }
 
 // Zeile „On … wrote:“ direkt vor dem Zitat: wo sie samt Leerzeilen davor beginnt
@@ -1650,10 +1694,11 @@ function quoteLeadIn(body, quote) {
   let start = text.lastIndexOf("\n", end - 1) + 1;
   let found = quoteAttribution(text.slice(start, end));
   if (!found) {
-    // umbrochen: „On …, Name <…>“ und „wrote:“ in der nächsten Zeile
+    // umbrochen: „On …, Name <…>“ und „wrote:“ in der nächsten Zeile (keine Leerzeile, kein neuer Absatz dazwischen)
     const before = text.slice(0, start).trimEnd();
     const prev = before.lastIndexOf("\n") + 1;
-    if (before && /^\s*(On|Am|Le|El|Il) /.test(before.slice(prev))) {
+    if (before && !/\n[^\n]*\n/.test(text.slice(before.length, start)) &&
+        /^\s*(On|Am|Le|El|Il) /.test(before.slice(prev)) && quoteWrapped(before.slice(prev), text.slice(start, end))) {
       start = prev;
       found = quoteAttribution(text.slice(start, end));
     }
@@ -1669,12 +1714,57 @@ function quoteLeadIn(body, quote) {
   return { node: parts[at].node, offset: Math.max(0, cut - parts[at].start), name: found.name };
 }
 
+const QUOTE_BLOCK = 'blockquote[type="cite"], blockquote.gmail_quote';
+// Zeile zwischen Strichen über einer weitergeleiteten Mail, in jeder Sprache („---------- Forwarded message ---------“)
+const FORWARD_LINE = /^-{8,}\s*[^\s-].*-{8,}$/;
+
+function quoteLines(text) {
+  return text.split("\n").map(l => l.trim()).filter(Boolean);
+}
+
+// Was vom Kasten .gmail_quote einklappen darf: der ganze Kasten nur, wenn außerhalb der Zitate darin (auch in Kästen im
+// Kasten) nichts steht als die Zeilen „On … wrote:“ direkt über einem Zitat. Jeder andere Text, auch ein Bild, kann eine
+// Antwort sein und bleibt offen: dann höchstens das letzte Zitat. null: nichts (kein Zitat oder eine Weiterleitung)
+function quoteInBox(box) {
+  if (box.localName == "blockquote") {
+    return box;
+  }
+  const quotes = [...box.querySelectorAll(QUOTE_BLOCK)].filter(q => {
+    const outer = q.parentElement.closest(QUOTE_BLOCK);
+    return !outer || !box.contains(outer);
+  });
+  const parts = quoteText(box, null, quotes).text.split("\0").map(quoteLines);
+  if (!quotes.length || parts.flat().some(l => FORWARD_LINE.test(l))) {
+    return null;
+  }
+  // Gmails eigene Zeile gilt in jeder Sprache, solange sie allein steht, eine Zahl (Datum) hat und mit Doppelpunkt endet
+  const heads = [...box.querySelectorAll(".gmail_attr")].map(a => quoteLines(quoteText(a).text))
+    .filter(l => l.length == 1 && /\d.*[:：]$/.test(l[0])).map(l => l[0]);
+  const isHead = l => heads.includes(l) || !!quoteAttribution(l);
+  // ältere Form: „-----Original Message-----“ als erste Zeile
+  if (/^-{5}[^-]+-{5}$/.test(parts[0][0] || "")) {
+    parts[0].shift();
+  }
+  return !parts.pop().length && parts.every(lines => lines.every(isHead)) ? box : quotes.at(-1);
+}
+
+// Weitergeleitete Mail aus Apple Mail: steht im selben blockquote wie ein Zitat. In jeder Sprache erkennbar an einer Zeile
+// mit Doppelpunkt ohne Datum („Begin forwarded message:“, am iPhone über dem Zitat) und dem Mailkopf („From: …“) direkt
+// darunter. Nur bis zum ersten Zitat darin gelesen: eine Weiterleitung im Zitat gehört zum Verlauf einer Antwort
+function quoteIsForward(body, quote) {
+  // „> “ vor den Zeilen einer Textmail zählt nicht
+  const lines = quoteLines(quoteText(quote, quote.querySelector("blockquote")).text.replace(/^[> \t]+/gm, ""));
+  const title = l => /^[^:：\d]+[:：]$/.test(l || "");
+  const field = l => /^[^:：]{1,40}[:：]\s*\S/.test(l || "");
+  return title(lines[0]) && field(lines[1]) || field(lines[0]) && title(quoteLines(quoteText(body, quote).text).at(-1));
+}
+
 // Konversationskarten wie Apple Mail: der zitierte Verlauf am Ende einer
 // Antwort (Thunderbird: blockquote type=cite samt „Am … schrieb …“-Zeile,
 // Gmail .gmail_quote, Outlook #divRplyFwdMsg/#appendonsend mit allem danach)
 // ist eingeklappt, darunter „See More from <Verfasser>“. Eingeschobene Antworten zwischen
 // Zitaten bleiben offen (nur Zitate, nach denen kein eigener Text mehr
-// kommt). Nur die Anzeige – Antworten und Drucken nehmen die ganze Mail.
+// kommt), ebenso eine weitergeleitete Mail. Nur die Anzeige – Antworten und Drucken nehmen die ganze Mail.
 function foldQuotedHistory(doc) {
   const body = doc?.body;
   if (!body || doc.__mcFolded || doc.documentURI == "about:blank") {
@@ -1706,8 +1796,10 @@ function foldQuotedHistory(doc) {
   } else {
     const quotes = [...doc.querySelectorAll('blockquote[type="cite"], .gmail_quote')]
       .filter(q => !q.parentElement.closest('blockquote[type="cite"], .gmail_quote'));
-    const last = quotes.at(-1);
-    if (last && restEmpty(last)) {
+    const box = quotes.at(-1);
+    // eine Weiterleitung bleibt immer offen, auch unter „… wrote …:“
+    const last = box && quoteInBox(box);
+    if (last && restEmpty(last) && !quoteIsForward(body, last)) {
       // „Am … schrieb …“ direkt davor gehört dazu: Thunderbirds eigenes Element …
       const prefix = last.previousElementSibling?.classList.contains("moz-cite-prefix") ? last.previousElementSibling : null;
       // … oder eine Textzeile (reine Textmail, andere Programme)
@@ -1743,7 +1835,7 @@ function foldQuotedHistory(doc) {
         hide = prefix ? [prefix, last] : [last];
         // Name aus der Zeile davor, sonst aus der ersten Zeile im Zitat (Gmail, manche Programme) – nicht, wenn
         // direkt darauf ein weiteres Zitat folgt: dann nennt sie dessen Verfasser
-        const own = prefix || last.querySelector(".gmail_attr");
+        const own = prefix || (last == box ? box.querySelector(".gmail_attr") : [...box.querySelectorAll(".gmail_attr")].filter(a => !a.closest("blockquote")).at(-1));
         const nested = own ? null : last.querySelector('blockquote[type="cite"], .gmail_quote');
         const lines = quoteText(own || last, nested).text.trim().split("\n");
         name = own || !nested || lines.length > 1 ? quoteAttribution(lines[0])?.name || null : null;
@@ -1753,11 +1845,8 @@ function foldQuotedHistory(doc) {
   if (!start || !hide.length) {
     return;
   }
-  // nur, wenn davor eigener Text steht (sonst wäre die Mail leer)
-  const range = doc.createRange();
-  range.setStart(body, 0);
-  range.setEndBefore(start);
-  if (!range.toString().trim()) {
+  // nur, wenn davor eigener Text steht (sonst wäre die Mail leer); <style> und Bilder (\ufffc) zählen nicht
+  if (!quoteText(body, start).text.replaceAll("\ufffc", "").trim()) {
     return;
   }
   doc.__mcFolded = true;

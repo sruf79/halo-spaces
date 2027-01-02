@@ -73,6 +73,8 @@ function showValue(control, value) {
     control.value = String(value);
     if (control.selectedIndex < 0) control.selectedIndex = 0;
   } else if (control.tagName == "INPUT") control.value = value ?? "";
+  // (nur bei einer Änderung setzen, sonst spränge die Schreibmarke ans Ende)
+  else if (control.tagName == "TEXTAREA" && control.value !== (value ?? "")) control.value = value ?? "";
 }
 // Speichern einer Zeile: Schalter und Auswahlen zeigen danach den gespeicherten Stand (gesperrte
 // Vorgabe, Fehler). Textfelder (Adresse) fasst das Speichern nie an: die Erweiterung liefert den
@@ -134,7 +136,10 @@ async function syncFromStore() {
   }
   if (seen != saveStarts) return;
   for (const [key, control] of Object.entries(controls)) {
-    if (!(key in fresh) || !control.isConnected || document.activeElement == control) continue;
+    if (!(key in fresh) || !control.isConnected) continue;
+    // Textfeld („Own keywords“): auch mit Fokus neu lesen, sonst überschriebe die nächste Eingabe, was eine zweite
+    // Seite inzwischen ergänzt hat; nur nicht, solange Getipptes noch nicht gespeichert ist
+    if (control.tagName == "TEXTAREA" ? control.value !== (settings[key] ?? "") : document.activeElement == control) continue;
     settings[key] = fresh[key];
     control.disabled = !!fresh.locked?.[key];
     showValue(control, fresh[key]);
@@ -177,6 +182,7 @@ function placeSuggestions(input, onPick) {
   };
   input.addEventListener("input", () => {
     clearTimeout(timer);
+    seq++; // Treffer einer laufenden Suche gelten nicht mehr
     const text = input.value.trim();
     if (text.length < 2) {
       list.hidden = true;
@@ -193,6 +199,7 @@ function placeSuggestions(input, onPick) {
         const b = el("button", { type: "button", role: "option", id: `place-hit-${i}`, tabIndex: -1, textContent: p.label });
         b.addEventListener("mousedown", e => e.preventDefault());
         b.addEventListener("click", () => {
+          seq++;
           list.hidden = true;
           input.value = p.label;
           onPick(p);
@@ -414,14 +421,26 @@ async function render() {
         let timer = null;
         area.addEventListener("input", () => {
           const value = area.value;
-          api.setSetting(row.key, value).then(() => (settings[row.key] = value), () => {});
+          let ok = null; // noch nicht entschieden
+          const saved = api.setSetting(row.key, value).then(() => {
+            settings[row.key] = value;
+            ok = true;
+          }, () => (ok = false));
           clearTimeout(timer);
           timer = setTimeout(() => {
-            flash(badge);
+            const show = () => ok && flash(badge);
+            if (ok === null) {
+              saved.then(show);
+            } else {
+              show();
+            }
             updateDependent();
           }, 500);
         });
         const node = el("div", { class: "row block", id: `row-${row.key}` }, text, area);
+        area.addEventListener("input", () => saveStarts++); // (syncFromStore: ein vorher gelesener Stand ist veraltet)
+        area.disabled = !!settings.locked?.[row.key]; // (Richtlinie)
+        controls[row.key] = area;
         section.append(node);
         if (row.showIf) dependent.push({ row, node });
         continue;

@@ -372,21 +372,23 @@ var confirmInvite = async (win, question, text) => {
 // Speichern des Schnellfensters samt Einladungen (eigene Funktion, damit die Logik-Tests es mit Attrappen prüfen).
 // Einladungen nie still (designer 22.12.2026): mit Teilnehmern und „Notify attendees“ vorher fragen. Die Art
 // des Versands geht immer ausdrücklich mit, sonst fragte Thunderbird zusätzlich selbst (Rückfall „USER“).
-// Rückgabe false bei „Cancel“ (nichts gespeichert, nichts gesendet), sonst true
-async function quickSaveItem(w, item, calendar, { event, itip }) {
+// Rückgabe false bei „Cancel“ (nichts gespeichert, nichts gesendet), sonst true. unasked: gespeichert, aber die
+// Rückfrage ging nicht auf und niemand wurde eingeladen
+async function quickSaveItem(w, item, calendar, { event, itip, unasked }) {
   const people = event ? quickInvitees(item.getAttendees(), item.organizer) : [];
   const step = quickInviteStep({
     people: people.length, organizer: item.organizer,
     notify: item.getProperty("X-MOZ-SEND-INVITATIONS") == "TRUE",
     quitting: Services.startup.shuttingDown || w.closed,
   });
-  let send = false;
+  let send = false, failed = false;
   if (step == "ask") {
     let button = 2;
     try {
       button = await confirmInvite(w, quickInviteQuestion(people), people.map(quickPersonName).join(", "));
     } catch (e) {
-      // Rückfrage nicht möglich: speichern, aber nichts senden
+      // Rückfrage nicht möglich: speichern, aber nichts senden (und es unten sagen)
+      failed = true;
       log("quick create invite prompt error", String(e).slice(0, 160));
     }
     const answer = quickInviteAnswer(button);
@@ -401,6 +403,9 @@ async function quickSaveItem(w, item, calendar, { event, itip }) {
   quickHoldServerInvites(item, { serverInvites: quickServerInvites(calendar), send });
   await w.doTransaction("add", item, calendar, null, null,
     { responseMode: send ? Ci.calIItipItem.AUTO : Ci.calIItipItem.NONE });
+  if (failed) {
+    unasked?.();
+  }
   return true;
 }
 
@@ -502,6 +507,18 @@ function quickRoomY(y, height, room, spanY, cellMid, rim, edge) {
   return fit(Math.max(held, cellMid - height + rim + edge), height, ...spanY(height));
 }
 
+// Liegt der Tag des Beginns („JJJJ-MM-TT“) nach dem letzten Tag der eigenen Wiederholung (in der Zone, in der ihr Ende
+// gewählt wurde)? Dann gäbe es nur den ersten Termin
+function quickSerieVorbei(info, day, zone) {
+  return !!info?.getRecurrenceItems().some(r => {
+    if (!r.isFinite || r.isByCount || !r.untilDate) {
+      return false;
+    }
+    const bis = r.untilDate.isDate ? r.untilDate : r.untilDate.getInTimezone(zone);
+    return [bis.year, bis.month + 1, bis.day].map(n => String(n).padStart(2, "0")).join("-") < day;
+  });
+}
+
 // Voller Tag: so weit muss die Liste des Tages rollen, damit der vorläufige Termin ganz zu sehen ist
 // (0: schon sichtbar; höher als die Liste: bis zu seiner Oberkante)
 function ghostScrollBy(ghost, box) {
@@ -512,10 +529,11 @@ function ghostScrollBy(ghost, box) {
 // dem Server entzogen; Thunderbird sagt bei Kalendern mit Zwischenspeicher
 // nichts): Hinweis unten im Hauptfenster. edit (wenn die Eingabe nicht schon
 // wieder offen ist): Knopf „Edit“, er holt sie zurück; gibt er false zurück,
-// bleibt der Hinweis stehen. Ergebnis: Funktion, die den Hinweis entfernt
+// bleibt der Hinweis stehen. label: anderer Text. Ergebnis: Funktion, die den Hinweis entfernt
 let saveFailedCount = 0;
 const saveFailedNotes = new Set();
-function showSaveFailed(w, title, calendar, edit = null) {
+function showSaveFailed(w, title, calendar, edit = null,
+  label = tr("“{title}” couldn’t be saved to “{calendar}”.", { title, calendar: calendar.name })) {
   const box = w.specialTabs.msgNotificationBar;
   let gone = false, note = null;
   const remove = () => {
@@ -534,7 +552,7 @@ function showSaveFailed(w, title, calendar, edit = null) {
   } }] : [];
   // (je Ablehnung ein eigener Hinweis: jeder hält seine Eingabe)
   Promise.resolve(box.appendNotification(`mc-save-failed-${++saveFailedCount}`, {
-    label: tr("“{title}” couldn’t be saved to “{calendar}”.", { title, calendar: calendar.name }),
+    label,
     priority: box.PRIORITY_WARNING_HIGH,
     eventCallback: what => what == "removed" && saveFailedNotes.delete(remove),
   }, buttons)).then(n => {
@@ -863,6 +881,10 @@ class EnhancerKalender {
         }
         const s = parse(f.startDate.value, f.startTime.value);
         const e = parse(f.endDate.value, f.endTime.value);
+        // Beginn nach dem letzten Tag der eigenen Wiederholung: sie käme nie wieder, darum sichtbar zurück auf „Never“
+        if (s && f.repeat.value == "CUSTOM" && quickSerieVorbei(panel.__mcRecurrence, f.startDate.value, repeatZone())) {
+          dropRepeat();
+        }
         if (!s) {
           f.line1.textContent = "";
         } else if (f.allDay.checked) {
@@ -906,6 +928,17 @@ class EnhancerKalender {
         panel.__mcAlertCustomParts?.panel.hidePopup();
       };
       panel.__mcResetCustom = resetCustom;
+      // eigene Wiederholung verwerfen, die Zeile zeigt „Never“
+      function dropRepeat() {
+        f.repeat.value = "";
+        panel.__mcRecurrence = null;
+        customOption(f.repeat).textContent = tr("Custom…");
+        lastChoice.set(f.repeat, "");
+      }
+      // Zone, in der das Ende der eigenen Wiederholung gewählt wurde (auch bei ganztägigen Terminen)
+      function repeatZone() {
+        return (root.hasAttribute("data-tz") && zones.get(f.timezone.value)) || cal.dtz.defaultTimezone;
+      }
       // Alles Eingegebene festhalten und wieder einsetzen (abgelehnter Termin):
       // das Fenster kann bis zur Antwort des Servers schon neu benutzt sein
       const entered = () => ({
@@ -1034,10 +1067,7 @@ class EnhancerKalender {
         // Wechsel der Zone fiele der letzte Termin weg – darum zurück auf „None“ (die Zeile zeigt es)
         if (f.timezone.value != lastChoice.get(f.timezone) && f.repeat.value == "CUSTOM"
           && panel.__mcRecurrence?.getRecurrenceItems().some(r => r.untilDate)) {
-          f.repeat.value = "";
-          panel.__mcRecurrence = null;
-          customOption(f.repeat).textContent = tr("Custom…");
-          lastChoice.set(f.repeat, "");
+          dropRepeat();
         }
         lastChoice.set(f.timezone, f.timezone.value);
         updateSummary();
@@ -1156,7 +1186,8 @@ class EnhancerKalender {
         alarm.action = "DISPLAY";
         if (spec.kind == "date") {
           alarm.related = Ci.calIAlarm.ALARM_RELATED_ABSOLUTE;
-          alarm.alarmDate = toCal(spec.at, false).getInTimezone(cal.dtz.UTC);
+          // gilt wie der Beginn in der Zone des Termins (Aufgaben haben keine eigene)
+          alarm.alarmDate = toCal(spec.at, false, state.mode == "event" ? eventZone() : undefined).getInTimezone(cal.dtz.UTC);
         } else {
           alarm.related = state.mode == "task" ? Ci.calIAlarm.ALARM_RELATED_END : Ci.calIAlarm.ALARM_RELATED_START;
           const offset = cal.createDuration(spec.kind == "at" ? "PT0M" : spec.unit == "D" ? `P${spec.n}D` : `PT${spec.n}${spec.unit}`);
@@ -1328,14 +1359,24 @@ class EnhancerKalender {
       f.summary.addEventListener("keydown", e => (e.key == "Enter" || e.key == " ") && expand());
       f.allDay.addEventListener("change", () => {
         root.toggleAttribute("data-allday", f.allDay.checked);
+        // Ende um 0:00: ganztägig zeigt das Feld den letzten Tag, mit Uhrzeit den Folgetag (sonst läge das Ende
+        // ab 22 Uhr, Vorbelegung 23:00 bis 0:00, vor dem Beginn)
+        const e = parse(f.endDate.value, f.endTime.value);
+        if (e && f.endTime.value == "00:00" && (!f.allDay.checked || f.endDate.value > f.startDate.value)) {
+          f.endDate.value = dateValue(wallDateAt(e.getFullYear(), e.getMonth(), e.getDate() + (f.allDay.checked ? -1 : 1), 0, 0));
+        }
         updateSummary();
       });
-      // Beginn verschoben → Ende mitschieben (gleiche Dauer)
+      // Beginn verschoben → Ende mitschieben (gleiche Dauer, ganztägig gleich viele Tage)
       let lastStart = null;
       const onStart = () => {
         const s = when(f.startDate, f.startTime);
         const e = when(f.endDate, f.endTime);
-        if (s && e && lastStart) {
+        if (s && e && lastStart && f.allDay.checked) {
+          // (nicht in Minuten: die verborgenen Uhrzeiten rutschten über die Zeitumstellung auf einen anderen Tag)
+          const dayOf = x => Date.UTC(x.getFullYear(), x.getMonth(), x.getDate()) / 86400000;
+          f.endDate.value = dateValue(wallDateAt(e.getFullYear(), e.getMonth(), e.getDate() + dayOf(s) - dayOf(lastStart), 0, 0));
+        } else if (s && e && lastStart) {
           setWhen(f.endDate, f.endTime, plusMinutes(e, (instant(s) - instant(lastStart)) / 60000));
         }
         lastStart = s;
@@ -1509,6 +1550,14 @@ class EnhancerKalender {
           end = plusMinutes(start, r.duration);
         } else if (r.start && !r.allDay && r.duration != null) {
           end = plusMinutes(start, r.duration);
+        }
+        if (r.start && !r.allDay) {
+          // Uhrzeit, die es in der Zone der Felder nicht gibt (Sommerzeit): auf die gültige, das Ende danach
+          start = plusMinutes(start, 0);
+          end = plusMinutes(end, 0);
+          if (instant(end) <= instant(start)) {
+            end = plusMinutes(start, 60);
+          }
         }
         const allDay = r.start ? !!r.allDay : def.allDay;
         if (state.mode == "task") {
@@ -1730,7 +1779,7 @@ class EnhancerKalender {
           if (!plain && f.repeat.value == "CUSTOM" && panel.__mcRecurrence) {
             const info = panel.__mcRecurrence.clone();
             info.item = item;
-            quickSerieEnde(info, item.startDate, (root.hasAttribute("data-tz") && zones.get(f.timezone.value)) || cal.dtz.defaultTimezone);
+            quickSerieEnde(info, item.startDate, repeatZone());
             item.recurrenceInfo = info;
           } else if (!plain && f.repeat.value && f.repeat.value != "CUSTOM") {
             const info = new CalRecurrenceInfo(item);
@@ -1773,13 +1822,30 @@ class EnhancerKalender {
       };
       // anlegen (beim Schließen): der vorläufige Termin bleibt, bis der echte da ist
       const save = async () => {
-        const { item, calendar } = buildItem();
-        if (!calendar) {
-          return;
-        }
         const input = entered();
         const retry = panel.__mcRetry;
         const tab = w.document.getElementById("tabmail")?.currentTabInfo;
+        const title = titleNow() || (state.mode == "task" ? tr("New Task") : tr("New Event"));
+        if (!selectedCalendar()) {
+          // kein Kalender (mehr) da, z. B. bei offenem Fenster entfernt: Hinweis, „Edit“ bringt die Eingabe zurück
+          // (nicht gleich wieder öffnen: ohne Kalender ginge das Fenster nie zu)
+          if (panel.isConnected && !w.closed && !Services.startup.shuttingDown) {
+            showSaveFailed(w, title, { name: f.calendar.selectedOptions[0]?.textContent || "" }, () => reopenWith(input));
+          }
+          return;
+        }
+        let built;
+        try {
+          built = buildItem();
+        } catch (e) {
+          log("quick create build error", String(e).slice(0, 160));
+          await null; // (erst nach dem Aufräumen beim Schließen wieder öffnen)
+          if (panel.isConnected && !w.closed && !Services.startup.shuttingDown) {
+            rejected(title, selectedCalendar(), input, retry, tab);
+          }
+          return;
+        }
+        const { item, calendar } = built;
         // eigene Kennung: hat der Server den Termin trotz Fehler doch
         // angenommen, entsteht beim nächsten Versuch kein zweiter
         item.id = input.uid;
@@ -1787,7 +1853,11 @@ class EnhancerKalender {
         const adding = new Promise(resolve => (added = resolve));
         panel.__mcAdding = adding;
         try {
-          if (!await quickSaveItem(w, item, calendar, { event: state.mode == "event", itip: cal.itip })) {
+          if (!await quickSaveItem(w, item, calendar, {
+            event: state.mode == "event", itip: cal.itip,
+            unasked: () => !w.closed && !Services.startup.shuttingDown && showSaveFailed(w, item.title, calendar, null,
+              tr("“{title}” was saved, but no invitations were sent.", { title: item.title })),
+          })) {
             // „Cancel“: nichts gespeichert, nichts gesendet, zurück ins Schnellfenster mit allen Eingaben
             if (panel.isConnected && !w.closed && panel.state == "closed") {
               reopenWith(input);
@@ -2380,7 +2450,13 @@ class EnhancerKalender {
       // (gebrochene Scrollwege unter Windows/Linux: auf zwei Stellen)
       agenda.scrollTop = Math.max(0, Math.round(to * 100) / 100);
     };
-    agenda.__mcScrollToAnchor = () => {
+    // Inzwischen selbst einen Termin gewählt (Klick, Taste): der bleibt gewählt, auch wenn das Laden erst danach
+    // fertig wird – sonst träfen Entf und „Delete“ im Kontextmenü einen anderen Termin
+    const chosen = () => !pinned && !!agenda.selectedRow;
+    agenda.__mcScrollToAnchor = (later = false) => {
+      if (later && chosen()) {
+        return;
+      }
       pinned = true;
       scrollToAnchor(true);
     };
@@ -2548,6 +2624,9 @@ class EnhancerKalender {
       } else {
         await this.ensureInitialized();
       }
+      if (chosen()) {
+        return;
+      }
       const row = this.__mcAtEnd ? null : anchorRow();
       this.selectedIndex = row ? Math.max(0, this.rows.indexOf(row)) : this.__mcAtEnd ? Math.max(0, this.rows.length - 1) : 0;
       scrollToAnchor(true);
@@ -2624,10 +2703,10 @@ class EnhancerKalender {
       if (agenda) {
         delete agenda.__mcAtEnd;
       }
-      const top = () => (agenda.__mcScrollToAnchor ? agenda.__mcScrollToAnchor() : (agenda.scrollTop = 0));
+      const top = later => (agenda.__mcScrollToAnchor ? agenda.__mcScrollToAnchor(later) : (agenda.scrollTop = 0));
       if (agenda) {
-        top();
-        w.setTimeout(top, 150);
+        top(false);
+        w.setTimeout(() => top(true), 150);
       }
     } catch (e) {
       log("agenda today error", String(e).slice(0, 160));

@@ -859,6 +859,14 @@ function syncCalendarDefaults() {
 // halo.spaces steht. Ein gemerkter Wert gleich dem von halo.spaces gilt als keiner: so stellten ältere
 // Fassungen um, ohne sich etwas zu merken (sonst bliebe z. B. Löschen ohne Rückfrage nach dem Entfernen)
 const SAVED_USER_PREFS = "extensions.mailcards.savedUserPrefs";
+// gesetzt vom Abschalten bis zum nächsten Einschalten: was jetzt im Profil steht, hat der Nutzer so gewollt
+const USER_PREFS_RESTORED = "extensions.mailcards.userPrefsRestored";
+// Wert der Suchindizierung vor halo.spaces, nur wenn der Nutzer sie abgeschaltet hatte (zurück beim Entfernen)
+const INDEXER_PREF = "mailnews.database.global.indexer.enabled";
+const INDEXER_WAS_OFF = "extensions.mailcards.indexerWasOff";
+// ebenso: Zeilen der Karten und Beschriftung der Symbolleiste, wie der Nutzer sie vor halo.spaces gewählt hatte
+const ROWS_BEFORE = "extensions.mailcards.rowcountBefore";
+const BUTTONSTYLE_BEFORE = "extensions.mailcards.buttonstyleBefore";
 const HALO_FIXED_PREFS = { ...CAL_FIXED_PREFS, [LISTVIEW_PREF]: 0, [PANE_PREF]: 2, [TITLEBAR_PREF]: true };
 // nach dem Zurückstellen stellt halo.spaces nichts mehr um (die Beobachter laufen bis zum Abschalten weiter)
 let userPrefsReleased = false;
@@ -904,17 +912,67 @@ function restoreUserPrefs() {
     }
   }
   Services.prefs.clearUserPref(SAVED_USER_PREFS);
+  Services.prefs.setBoolPref(USER_PREFS_RESTORED, true);
 }
 // beim Start (und nach einem Test) wieder umstellen; steht dabei schon der Wert von halo.spaces da (von einer älteren
 // Fassung umgestellt), wird „keiner gesetzt“ gemerkt, sonst gäbe es beim Abschalten nichts zurückzustellen;
-// nur bei echter Erstinstallation (noch keine halo-Einstellung im Profil) gilt ein gleicher Wert als Wert des Nutzers
+// nur bei echter Erstinstallation (noch keine halo-Einstellung im Profil) und beim Wiedereinschalten nach dem
+// Zurückstellen gilt ein gleicher Wert als Wert des Nutzers
 function holdUserPrefs(firstInstall = false) {
   userPrefsReleased = false;
+  const behalten = firstInstall || Services.prefs.getBoolPref(USER_PREFS_RESTORED, false);
   for (const [name, soll] of Object.entries(HALO_FIXED_PREFS)) {
     try {
-      if (Services.prefs.prefHasUserValue(name) && fixedPrefValue(name, soll) === soll) rememberUserPref(name, firstInstall);
+      if (Services.prefs.prefHasUserValue(name) && fixedPrefValue(name, soll) === soll) rememberUserPref(name, behalten);
     } catch {} // gewollt: Wert anderen Typs, stellt die Angleichung gleich danach um und merkt ihn dabei
   }
+  Services.prefs.clearUserPref(USER_PREFS_RESTORED);
+}
+
+// Eigene Wahl des Nutzers gleich der Vorgabe, die halo.spaces nur für die Laufzeit setzt (z. B. Startseite aus):
+// Thunderbird speichert keinen Wert, der gleich der geltenden Vorgabe ist, nach einem Neustart wäre sie verloren und
+// nach dem Abschalten gälte wieder Thunderbirds Vorgabe. Darum vor dem Umstellen merken (was = Vorgabe davor) und nach
+// dem Zurückstellen wieder setzen, außer der Nutzer hat inzwischen selbst etwas anderes gewählt
+const OWN_CHOICES = "extensions.mailcards.ownChoices";
+function ownChoices() {
+  try {
+    const list = JSON.parse(Services.prefs.getStringPref(OWN_CHOICES, ""));
+    return Array.isArray(list) ? list : [];
+  } catch {
+    return []; // gewollt: noch nichts gemerkt (oder unlesbar)
+  }
+}
+function markOwnChoice(pref, own) {
+  const list = ownChoices();
+  if (list.includes(pref) === own) return;
+  const next = own ? [...list, pref] : list.filter(p => p != pref);
+  if (next.length) Services.prefs.setStringPref(OWN_CHOICES, JSON.stringify(next));
+  else Services.prefs.clearUserPref(OWN_CHOICES);
+}
+function rememberOwnChoice(pref, value, was) {
+  try {
+    // (ohne Nutzerwert bleibt Gemerktes stehen: genau so sieht es nach dem Neustart aus)
+    if (was === value || !Services.prefs.prefHasUserValue(pref)) return;
+    markOwnChoice(pref, (typeof value == "number" ? Services.prefs.getIntPref(pref) : Services.prefs.getBoolPref(pref)) === value);
+  } catch (e) {
+    log("own choice error", pref, e);
+  }
+}
+function restoreOwnChoice(pref, value) {
+  if (!ownChoices().includes(pref)) return;
+  if (!Services.prefs.prefHasUserValue(pref)) writePrefValue(pref, value);
+  markOwnChoice(pref, false);
+}
+// Vorgabe für die Laufzeit setzen; gibt den Aufräumer zurück
+function setRuntimeDefault(defaults, pref, value, fallback = value) {
+  const art = typeof value == "number" ? "Int" : "Bool";
+  const before = defaults[`get${art}Pref`](pref, fallback);
+  rememberOwnChoice(pref, value, before);
+  defaults[`set${art}Pref`](pref, value);
+  return () => {
+    defaults[`set${art}Pref`](pref, before);
+    restoreOwnChoice(pref, value);
+  };
 }
 
 // Senden wie Apple Mail (kein Fenster „Nachricht wird gesendet“, Mail geht im Hintergrund hinaus) nur als Vorgabe:
@@ -1654,29 +1712,26 @@ function hookTaskStageMenus(win, restorers) {
     if (!tasks.length) {
       return;
     }
-    // (wie archiveTasks: Batch bis alle gespeichert sind, über die Speicher-Reihe)
-    win.startBatchTransaction?.();
-    try {
-      const results = await Promise.allSettled(tasks.map(task => saveTaskChange(win, task, cur => {
-        if (!cur || stageOf(cur) == k) {
-          return null;
-        }
-        const item = cur.clone();
-        if (k == 3) {
-          setTaskCancelled(item);
-        } else {
-          setTaskStage(item, k);
-        }
-        return { item, old: cur, calendar: item.calendar };
-      })));
-      for (const r of results) {
-        if (r.status == "rejected") {
-          log("task stage menu error", r.reason);
-        }
+    // (wie archiveTasks: ein Schritt zum Rückgängigmachen, über die Speicher-Reihe)
+    const commit = sharedUndoStep(win);
+    const results = await Promise.allSettled(tasks.map(task => saveTaskChange(win, task, cur => {
+      if (!cur || stageOf(cur) == k) {
+        return null;
       }
-    } finally {
-      win.endBatchTransaction?.();
+      const item = cur.clone();
+      if (k == 3) {
+        setTaskCancelled(item);
+      } else {
+        setTaskStage(item, k);
+      }
+      return { item, old: cur, calendar: item.calendar };
+    }, commit)));
+    for (const r of results) {
+      if (r.status == "rejected") {
+        log("task stage menu error", r.reason);
+      }
     }
+    showTasksNotSaved(win, tasks.filter((_, i) => results[i].status == "rejected"));
   };
   const inTaskTab = () => win.gTabmail?.currentTabInfo?.mode?.type == "calendarTask";
   const labels = [...TASK_STAGES.map(([, label]) => label), "Canceled"];
@@ -1764,7 +1819,7 @@ loadPart("import.js");
 function showTouchMoveError(win, folder, n) {
   return Services.prompt.asyncAlert(win.browsingContext, Services.prompt.MODAL_TYPE_WINDOW, tr("Moving failed"),
     trn("The message could not be moved to “{folder}”.", "The messages could not be moved to “{folder}”.", n,
-      { folder: folder.prettyName || folder.name }))
+      { folder: folderPlainName(folder) }))
     .catch(e => log("touch drop alert error", String(e).slice(0, 160)));
 }
 
@@ -1857,13 +1912,23 @@ function hookTouchMailDrag(a3, restorers) {
         if (!tree.selectedIndices.includes(index)) {
           tree.selectedIndex = index;
         }
-        const hdrs = a3.gDBView.getSelectedMsgHdrs();
+        // (zugeklappte Unterhaltung: ohne die ausgeblendeten Kopien derselben Mail, hookCollapsedCommands; lässt sich das
+        // nicht feststellen, wird nichts gezogen)
+        let hdrs;
+        try {
+          hdrs = a3.__mcShownSelection?.() ?? a3.gDBView.getSelectedMsgHdrs();
+        } catch (e) {
+          log("touch drag selection error", String(e).slice(0, 160));
+          dead("sichtbare Mails nicht feststellbar");
+          return;
+        }
         if (!hdrs.some(hdr => keyOf(hdr) == ctx.key)) {
           dead("gehaltene Mail nicht in der Auswahl");
           return;
         }
         ctx.hdrs = hdrs;
-        ctx.keys = keys(hdrs);
+        // (verglichen wird beim Loslassen die ganze Auswahl, mit den Kopien)
+        ctx.keys = keys(a3.gDBView.getSelectedMsgHdrs());
       }
       const hit = targetAt(ctx, event.clientX, event.clientY);
       ctx.target = hit;
@@ -1912,6 +1977,7 @@ function hookTouchMailDrag(a3, restorers) {
         // Ausgang: gescheitert steht immer im Protokoll und der Nutzer bekommt eine Meldung (sonst bliebe die Mail
         // ohne jeden Hinweis liegen); gelungen nur mit dem Finger-Protokoll
         const target = hit.folder;
+        let over = false;
         const listener = {
           QueryInterface: ChromeUtils.generateQI(["nsIMsgCopyServiceListener"]),
           onStartCopy() {},
@@ -1921,6 +1987,7 @@ function hookTouchMailDrag(a3, restorers) {
             return null;
           },
           onStopCopy(status) {
+            over = true;
             if (Components.isSuccessCode(status)) {
               if (logOn) {
                 log("touch drop fertig", hdrs.length, "ok");
@@ -1939,7 +2006,16 @@ function hookTouchMailDrag(a3, restorers) {
             }
           },
         };
-        MailServices.copy.copyMessages(source, hdrs, hit.folder, isMove, listener, a3.top.msgWindow || true, true /* allowUndo */);
+        try {
+          MailServices.copy.copyMessages(source, hdrs, hit.folder, isMove, listener, a3.top.msgWindow || true, true /* allowUndo */);
+        } catch (e) {
+          // sofort abgelehnt (z. B. Ordner gesperrt): Meldung wie bei einem gescheiterten Auftrag, die Mails der übrigen
+          // Ordner kommen trotzdem dran
+          log("touch drop error", String(e).slice(0, 160));
+          if (!over) {
+            listener.onStopCopy(e?.result || Cr.NS_ERROR_FAILURE);
+          }
+        }
       }
     },
     cancel(ctx) {
@@ -2052,6 +2128,7 @@ function dialogEdgeReset(win, url) {
 // „Event | Task“ wie im Schnell-Dialog. Umschalten legt den neuen Eintrag
 // als die andere Art an (Titel, Datum, Kalender, Ort, Notiz, Teilnehmer, Erinnerungen, Kategorien und Anhänge bleiben) – ohne Rückfrage,
 // es ist ja noch nichts gespeichert. Beim Bearbeiten gibt es ihn nicht
+const SWITCH_PROPS = ["CLASS", "PRIORITY", "X-MOZ-SEND-INVITATIONS", "X-MOZ-SEND-INVITATIONS-UNDISCLOSED", "X-MICROSOFT-DISALLOW-COUNTER"];
 function addTypeSwitch(iw) {
   const dlg = iw.parent;
   const doc = dlg?.document;
@@ -2059,6 +2136,21 @@ function addTypeSwitch(iw) {
     return;
   }
   const isEvent = !!iw.calendarItem?.isEvent?.();
+  // Aufgabe: Teilnehmer eines umgeschalteten Termins bleiben nur für das Zurückschalten dabei. Thunderbird zeigt sie bei
+  // Aufgaben nicht an, verschickte beim Sichern aber trotzdem Einladungen – gesichert wird deshalb ohne sie (wie im Schnellfenster)
+  const accept = iw.onAcceptCallback;
+  if (!isEvent && typeof accept == "function") {
+    iw.onAcceptCallback = function (item, calendar, original, listener, response, ...rest) {
+      if (item?.isTodo?.() && item.getAttendees().length) {
+        item = item.clone();
+        item.removeAllAttendees();
+        item.organizer = null;
+        item.makeImmutable();
+        response = { ...response, responseMode: Ci.calIItipItem.NONE };
+      }
+      return accept.call(this, item, calendar, original, listener, response, ...rest);
+    };
+  }
   const X = "http://www.w3.org/1999/xhtml";
   const seg = doc.createElementNS(X, "div");
   seg.id = "mcTypeSwitch";
@@ -2125,6 +2217,13 @@ function addTypeSwitch(iw) {
         }
         if (description) {
           item.descriptionHTML = description.descriptionHTML;
+        }
+        // Sichtbarkeit, Priorität und die Wahl zu den Einladungen (sonst würde „Private“ öffentlich und „Notify attendees“ wieder an)
+        for (const name of SWITCH_PROPS) {
+          const value = saved?.getProperty?.(name) ?? null;
+          if (value !== null) {
+            item.setProperty(name, value);
+          }
         }
         try {
           if (attendees.length && saved.organizer) {
@@ -2319,14 +2418,19 @@ class CardEnhancer {
         if (other == folder || other.getFlag(Ci.nsMsgFolderFlags.Virtual)) {
           continue;
         }
-        // nur Ordner, deren Zahl sich ändern kann – andere Datenbanken nicht öffnen
-        const unread = other.getNumUnread(false);
-        if (read ? unread <= 0 : other.getTotalMessages(false) - unread <= 0) {
-          continue;
-        }
-        const copy = other.msgDatabase?.getMsgHdrForMessageID(messageId);
-        if (copy && copy.isRead != read) {
-          other.markMessagesRead([copy], read);
+        try {
+          // nur Ordner, deren Zahl sich ändern kann – andere Datenbanken nicht öffnen
+          const unread = other.getNumUnread(false);
+          if (read ? unread <= 0 : other.getTotalMessages(false) - unread <= 0) {
+            continue;
+          }
+          const copy = other.msgDatabase?.getMsgHdrForMessageID(messageId);
+          if (copy && copy.isRead != read) {
+            other.markMessagesRead([copy], read);
+          }
+        } catch (e) {
+          // Übersicht dieses Ordners nicht lesbar: die übrigen trotzdem abgleichen
+          log("gmail label sync error", String(e).slice(0, 160));
         }
       }
     };
@@ -2517,6 +2621,10 @@ class CardEnhancer {
     const ROWS_PREF = "mail.threadpane.cardsview.rowcount";
     const twoRows = () => {
       if (Services.prefs.getIntPref(ROWS_PREF, 3) != 2) {
+        // (Wert vor halo.spaces, kommt beim Entfernen zurück)
+        if (Services.prefs.prefHasUserValue(ROWS_PREF) && !Services.prefs.getBoolPref("extensions.mailcards.rowcountApplied", false)) {
+          Services.prefs.setIntPref(ROWS_BEFORE, Services.prefs.getIntPref(ROWS_PREF, 3));
+        }
         Services.prefs.setIntPref(ROWS_PREF, 2);
         Services.prefs.setBoolPref("extensions.mailcards.rowcountApplied", true);
       }
@@ -2545,7 +2653,10 @@ class CardEnhancer {
       // Allgemein) – einmalig, wer es danach abschaltet, behält das
       ["searchApplied", () => {
         if (!Services.prefs.getBoolPref("extensions.mailcards.searchApplied", false)) {
-          Services.prefs.setBoolPref("mailnews.database.global.indexer.enabled", true);
+          if (Services.prefs.prefHasUserValue(INDEXER_PREF) && !Services.prefs.getBoolPref(INDEXER_PREF, true)) {
+            Services.prefs.setBoolPref(INDEXER_WAS_OFF, true);
+          }
+          Services.prefs.setBoolPref(INDEXER_PREF, true);
           Services.prefs.setBoolPref("gloda.show_as_list_by_default", true);
           Services.prefs.setBoolPref("extensions.mailcards.searchApplied", true);
         }
@@ -2570,15 +2681,27 @@ class CardEnhancer {
     // Dialog angemeldet ist: sonst blieben Sendefehler ungemeldet
     if (this.sendErrors()) {
       runSteps([["sendDefaults", () => {
-        this.restorers.push(applySendDefaults(Services.prefs, Services.prefs.getDefaultBranch("")));
+        const defaults = Services.prefs.getDefaultBranch("");
+        for (const [pref, saved, value, def] of SEND_PREFS) {
+          // (mit altem Merker stammt der Wert von halo.spaces, nicht vom Nutzer)
+          if (!Services.prefs.prefHasUserValue(saved)) rememberOwnChoice(pref, value, defaults.getBoolPref(pref, def));
+        }
+        const back = applySendDefaults(Services.prefs, defaults);
+        this.restorers.push(() => {
+          back();
+          for (const [pref, , value] of SEND_PREFS) restoreOwnChoice(pref, value);
+        });
       }]], "start");
     }
-    this.flushOutbox();
-    SendLater.start();
+    // (jeder Dienst einzeln: wirft einer, sollen Design, Begrüßung und der Beobachter für das Entfernen trotzdem da sein)
+    runSteps([
+      ["flushOutbox", () => this.flushOutbox()],
+      ["sendLater", () => SendLater.start()],
+    ], "start");
     // Verbindungszustand je Konto für das Warndreieck der Ordnerliste (ersetzt die Statusleiste): ein Dienst je
     // Programm, beim Abschalten wieder abgemeldet (kontostatus.js)
-    KontoStatus.start();
     this.restorers.push(() => KontoStatus.stop());
+    runSteps([["kontoStatus", () => KontoStatus.start()]], "start");
     // Einmal nach der Erstinstallation begrüßen: was halo.spaces ändert und wo
     // die Einstellungen liegen. Windows/Linux: im selben Fenster der Hinweis,
     // dass halo.spaces für macOS gemacht ist (früher ein eigenes Fenster)
@@ -3047,6 +3170,12 @@ class CardEnhancer {
         TagMenus.detach(w);
       }
     });
+    // (Mailfenster: geht Thunderbird online, sendet auch jedes von ihnen den Postausgang; das Hauptfenster hängt scan ein)
+    ExtensionSupport.registerWindowListener("mail-cards-outbox", {
+      chromeURLs: ["chrome://messenger/content/messageWindow.xhtml"],
+      onLoadWindow: w => SendLater.hookOutbox(w, { push: fn => this.addWinRestorer(w, fn) }),
+    });
+    this.restorers.push(() => ExtensionSupport.unregisterWindowListener("mail-cards-outbox"));
     // Suchleisten im Hauptfenster (Webseiten-Tabs, Chat-Verlauf) und im
     // Mailfenster: „Done“ wie im Verfassen-Fenster und in der Leseansicht
     ExtensionSupport.registerWindowListener("mail-cards-findbar", {
@@ -3054,6 +3183,17 @@ class CardEnhancer {
       onLoadWindow: w => hookFindbarDone(w.document),
     });
     this.restorers.push(() => ExtensionSupport.unregisterWindowListener("mail-cards-findbar"));
+    const linkFelder = new Map();
+    ExtensionSupport.registerWindowListener("mail-cards-linkadresse", {
+      chromeURLs: ["chrome://messenger/content/messageWindow.xhtml"],
+      onLoadWindow: w => linkFelder.set(w, linkAdresse(w)),
+      onUnloadWindow: w => linkFelder.delete(w),
+    });
+    this.restorers.push(() => {
+      ExtensionSupport.unregisterWindowListener("mail-cards-linkadresse");
+      linkFelder.forEach(weg => weg());
+      linkFelder.clear();
+    });
     // Konto einrichten: „Sign in with Thundermail“ steht unter den Feldern
     // (spaces.css, order 2 in .email-form-body). Die ESR 153 hängt den Knopf
     // noch über den Slot „middle-content“ in den Kopf über dem Titel, wo CSS
@@ -3102,43 +3242,33 @@ class CardEnhancer {
     // selbst eingestellt hat, behält seine Wahl
     const REGIONAL = "intl.regional_prefs.use_os_locales";
     const defaults = Services.prefs.getDefaultBranch("");
-    const regionalBefore = defaults.getBoolPref(REGIONAL, false);
-    defaults.setBoolPref(REGIONAL, true);
-    this.restorers.push(() => defaults.setBoolPref(REGIONAL, regionalBefore));
+    this.restorers.push(setRuntimeDefault(defaults, REGIONAL, true, false));
     // Doppelklick auf einen Termin (Kalender, Today-Pane, Suche) öffnet wie Apple
     // Kalender direkt das Bearbeiten-Fenster statt erst der Übersicht mit „Edit“ –
     // Thunderbirds eigene Einstellung als Vorgabe, wer sie selbst gesetzt hat,
     // behält seine Wahl. Einladungen und schreibgeschützte Termine zeigen weiter
     // die Übersicht (Thunderbird selbst bzw. hookFollowingOccurrences ohne Rückfrage)
     const EDIT_ON_OPEN = "calendar.events.defaultActionEdit";
-    const editOnOpenBefore = defaults.getBoolPref(EDIT_ON_OPEN, false);
-    defaults.setBoolPref(EDIT_ON_OPEN, true);
-    this.restorers.push(() => defaults.setBoolPref(EDIT_ON_OPEN, editOnOpenBefore));
+    this.restorers.push(setRuntimeDefault(defaults, EDIT_ON_OPEN, true, false));
     // Terminerinnerungen als Mitteilung des Systems (siehe AlarmAlerts)
     AlarmAlerts.start();
     this.restorers.push(() => AlarmAlerts.stop());
     // Anhänge unter der Mail von Anfang an aufgeklappt (wie Apple Mail) – als
     // Vorgabe, wer Thunderbirds Einstellung selbst geändert hat, behält sie
     const ATT_EXPANDED = "mailnews.attachments.display.start_expanded";
-    const attExpandedBefore = defaults.getBoolPref(ATT_EXPANDED, false);
-    defaults.setBoolPref(ATT_EXPANDED, true);
-    this.restorers.push(() => defaults.setBoolPref(ATT_EXPANDED, attExpandedBefore));
+    this.restorers.push(setRuntimeDefault(defaults, ATT_EXPANDED, true, false));
     // Leseansicht ohne Auswahl ruhig leer („No Message Selected“, hookEmptyPane)
     // statt Thunderbirds Startseite aus dem Netz – nur als Vorgabe: wer sie in
     // den Einstellungen einschaltet, behält sie; Gehe zu > Startseite bleibt
     const START_PAGE = "mailnews.start_page.enabled";
-    const startPageBefore = defaults.getBoolPref(START_PAGE, true);
-    defaults.setBoolPref(START_PAGE, false);
-    this.restorers.push(() => defaults.setBoolPref(START_PAGE, startPageBefore));
+    this.restorers.push(setRuntimeDefault(defaults, START_PAGE, false, true));
     // Mailliste nach Datum, neueste zuerst (wie Apple Mail) – nur als Vorgabe:
     // gilt für Ordner, deren Sortierung Thunderbird neu anlegt; eine gewählte
     // Sortierung (im Ordner gespeichert) bleibt, auch bei Updates
     const SORT = [["mailnews.default_sort_type", Ci.nsMsgViewSortType.byDate],
                   ["mailnews.default_sort_order", Ci.nsMsgViewSortOrder.descending]];
     for (const [pref, value] of SORT) {
-      const before = defaults.getIntPref(pref, value);
-      defaults.setIntPref(pref, value);
-      this.restorers.push(() => defaults.setIntPref(pref, before));
+      this.restorers.push(setRuntimeDefault(defaults, pref, value));
     }
     // Verfassen-Fenster: Symbolleiste nur mit Symbolen, sobald Beschriftungen
     // gekürzt würden (siehe watchComposeToolbar)
@@ -4773,12 +4903,15 @@ class CardEnhancer {
       // sonst verschwindet sie bei „Weniger Felder“ bis zum Speichern
       const typed = fs => [...fs.querySelectorAll("input, textarea")]
         .some(i => !/^(checkbox|radio|button|hidden)$/.test(i.type || "") && filled(i.value));
+      // ebenso Auswahllisten, deren Wert zählt (nicht die für die Art eines Eintrags: sie steht nie leer)
+      const CHOSEN = { tz: "select", "bday-anniversary": "#month, #day" };
+      const chosen = (id, fs) => !!CHOSEN[id] && [...fs.querySelectorAll(CHOSEN[id])].some(s => filled(s.value));
       const markOptional = ve => {
         const entries = ve.vCardProperties?.entries || [];
         for (const [id, keys] of Object.entries(OPTIONAL)) {
           const fs = ve.querySelector(`#addr-book-edit-${id}`);
           fs?.setAttribute("mc-optional", "");
-          fs?.toggleAttribute("mc-filled", entries.some(e => keys.includes(e.name) && filled(e.value)) || (!!fs && typed(fs)));
+          fs?.toggleAttribute("mc-filled", entries.some(e => keys.includes(e.name) && filled(e.value)) || (!!fs && (typed(fs) || chosen(id, fs))));
         }
       };
       const markNames = n => {
@@ -4927,13 +5060,25 @@ class CardEnhancer {
     };
     const regroup = view => {
       try {
-        if (view?._tree && view.sortColumn && !view._searchesInProgress && !view.__mcDeleting &&
+        if (view?._tree && view.sortColumn && !view._searchesInProgress && !view.__mcDeleting && !view.__mcDeleteAsked &&
           Services.prefs.getBoolPref(DEDUPE_PREF, true) && groupingStale(view)) {
           view.sortBy(view.sortColumn, view.sortDirection, true);
         }
       } catch (e) {
         log("dedupe regroup error", e);
       }
+    };
+    // Steht die Karte (noch) im Buch bzw. in der Verteilerliste list? Thunderbirds
+    // Listen-Verzeichnis kennt kein hasCard: dort zählen die Mitglieder
+    const holderOf = list => {
+      let members = null;
+      return (dir, card) => {
+        if (dir != list) {
+          return dir.hasCard(card);
+        }
+        members ??= new Set(list.childCards.map(c => c?.UID));
+        return members.has(card.UID);
+      };
     };
     // Karten, die das Löschen der gewählten Zeilen mitlöscht (ausgeblendete
     // Dubletten): nur aus beschreibbaren Büchern, in einer Verteilerliste nur
@@ -4945,6 +5090,7 @@ class CardEnhancer {
     const dupExtras = (view, indices) => {
       const extra = new Map();
       const list = view?.directory?.isMailList ? view.directory : null;
+      const holds = holderOf(list);
       for (const i of indices || []) {
         const row = view?._rowMap?.[i];
         const cluster = row?.mcCluster || [];
@@ -4956,7 +5102,7 @@ class CardEnhancer {
           }
           try {
             const dir = list || MailServices.ab.getDirectoryFromUID(card.directoryUID);
-            if (dir && !dir.readOnly && dir.hasCard(card)) {
+            if (dir && !dir.readOnly && holds(dir, card)) {
               const sure = contactsShareReach(ContactDups.entry(row.card), ContactDups.entry(card));
               extra.set(ContactDups.keyOf(card), { card, book: sure ? "" : r.directory?.dirName || dir.dirName });
             }
@@ -5137,7 +5283,13 @@ class CardEnhancer {
         Adapter.prototype.deleteSelectedCards = function (...args) {
           // von der Rückfrage festgehalten (genannt und gelöscht ist dasselbe),
           // sonst jetzt gesammelt
-          let extra = this.__mcDeleteExtra;
+          const asked = this.__mcDeleteAsked;
+          // Auswahl während der Rückfrage auf einen anderen Kontakt gerutscht (Abgleich): nichts löschen
+          if (asked && this._tree?.selectedIndices.some(i => !asked.keys.has(ContactDups.keyOf(this.getCardFromRow(i))))) {
+            log("dedupe delete: selection changed while asking");
+            return;
+          }
+          let extra = asked?.extra;
           if (!extra) {
             try {
               extra = dupExtras(this, this._tree?.selectedIndices);
@@ -5151,11 +5303,12 @@ class CardEnhancer {
           try {
             const result = origDelete.apply(this, args);
             const list = this.directory?.isMailList ? this.directory : null;
+            const holds = holderOf(list);
             for (const { card } of extra) {
               try {
                 const dir = list || MailServices.ab.getDirectoryFromUID(card.directoryUID);
                 // schon anderswo gelöscht (Sync, zweites Fenster): nichts tun
-                if (dir && !dir.readOnly && dir.hasCard(card)) {
+                if (dir && !dir.readOnly && holds(dir, card)) {
                   dir.deleteCards([card]);
                 }
               } catch (e) {
@@ -5178,6 +5331,10 @@ class CardEnhancer {
         cardsPane.deleteSelected = async function (...args) {
           const cardsList = this.cardsList;
           const view = cardsList?.view;
+          // zweites „Löschen“ vor der ersten Rückfrage: träfe danach den nachgerückten Nachbarn
+          if (view?.__mcDeleteAsked) {
+            return;
+          }
           let extra = [];
           try {
             if (Services.prefs.getBoolPref(DEDUPE_PREF, true) && this._canModifySelected?.()) {
@@ -5186,53 +5343,60 @@ class CardEnhancer {
           } catch (e) {
             log("dedupe delete ask error", e);
           }
-          if (!extra.length) {
+          if (!view) {
             return origAsk.apply(this, args);
           }
-          // Titel und Frage wie bei Thunderbird, dazu ein Satz mit der Zahl
-          const picked = cardsList.selectedIndices.map(i => view.getCardFromRow(i));
-          const lists = picked.filter(c => c.isMailList);
-          const contacts = picked.filter(c => !c.isMailList);
-          const count = picked.length;
-          const dir = view.directory;
-          let action;
-          let name;
-          let listName;
-          if (lists.length && contacts.length) {
-            action = "delete-mixed";
-          } else if (lists.length) {
-            action = "delete-lists";
-            name = lists[0].displayName;
-          } else {
-            name = contacts[0].generateName(Services.prefs.getIntPref("mail.addr_book.lastnamefirst", 0));
-            action = dir?.isMailList ? "remove-contacts" : "delete-contacts";
-            listName = dir?.isMailList ? dir.dirName : undefined;
-          }
-          const which = /-contacts$/.test(action) ? `${action}-${count > 1 ? "multi" : "single"}` : action;
-          const [title, message] = await cw.document.l10n.formatValues([
-            { id: `about-addressbook-confirm-${action}-title`, args: { count } },
-            { id: `about-addressbook-confirm-${which}`, args: { count, name, list: listName } },
-          ]);
-          const n = extra.length;
-          const remove = !!dir?.isMailList;
-          const more = n == 1
-            ? tr(remove ? "One duplicate of this selection will also be removed from the list." : "One duplicate of this selection will also be deleted.")
-            : tr(remove ? "{n} duplicates of this selection will also be removed from the list." : "{n} duplicates of this selection will also be deleted.",
-              { n: n.toLocaleString(Services.locale.appLocaleAsBCP47) });
-          // nur über den Namen zugeordnet: sagen, aus welchem Adressbuch
-          const books = [...new Set(extra.map(x => x.book).filter(Boolean))].join(", ");
-          const byName = books ? "\n\n" + tr("Matched by name only, in: {books}", { books }) : "";
-          if (!(await confirmDeleteContacts(cw, title, `${message}\n\n${more}${byName}`))) {
-            return;
-          }
-          const indexAfterDelete = cardsList.currentIndex;
-          view.__mcDeleteExtra = extra;
+          // Bis zum Ende der Rückfrage festhalten, was genannt ist, auch „keine Dublette“: was der Abgleich
+          // währenddessen bringt, wird nicht ungenannt mitgelöscht, neu eingeteilt wird erst danach
+          view.__mcDeleteAsked = { extra, keys: new Set((cardsList.selectedIndices || []).map(i => ContactDups.keyOf(view.getCardFromRow(i)))) };
           try {
+            if (!extra.length) {
+              await origAsk.apply(this, args);
+              return;
+            }
+            // Titel und Frage wie bei Thunderbird, dazu ein Satz mit der Zahl
+            const picked = cardsList.selectedIndices.map(i => view.getCardFromRow(i));
+            const lists = picked.filter(c => c.isMailList);
+            const contacts = picked.filter(c => !c.isMailList);
+            const count = picked.length;
+            const dir = view.directory;
+            let action;
+            let name;
+            let listName;
+            if (lists.length && contacts.length) {
+              action = "delete-mixed";
+            } else if (lists.length) {
+              action = "delete-lists";
+              name = lists[0].displayName;
+            } else {
+              name = contacts[0].generateName(Services.prefs.getIntPref("mail.addr_book.lastnamefirst", 0));
+              action = dir?.isMailList ? "remove-contacts" : "delete-contacts";
+              listName = dir?.isMailList ? dir.dirName : undefined;
+            }
+            const which = /-contacts$/.test(action) ? `${action}-${count > 1 ? "multi" : "single"}` : action;
+            const [title, message] = await cw.document.l10n.formatValues([
+              { id: `about-addressbook-confirm-${action}-title`, args: { count } },
+              { id: `about-addressbook-confirm-${which}`, args: { count, name, list: listName } },
+            ]);
+            const n = extra.length;
+            const remove = !!dir?.isMailList;
+            const more = n == 1
+              ? tr(remove ? "One duplicate of this selection will also be removed from the list." : "One duplicate of this selection will also be deleted.")
+              : tr(remove ? "{n} duplicates of this selection will also be removed from the list." : "{n} duplicates of this selection will also be deleted.",
+                { n: n.toLocaleString(Services.locale.appLocaleAsBCP47) });
+            // nur über den Namen zugeordnet: sagen, aus welchem Adressbuch
+            const books = [...new Set(extra.map(x => x.book).filter(Boolean))].join(", ");
+            const byName = books ? "\n\n" + tr("Matched by name only, in: {books}", { books }) : "";
+            if (!(await confirmDeleteContacts(cw, title, `${message}\n\n${more}${byName}`))) {
+              return;
+            }
+            const indexAfterDelete = cardsList.currentIndex;
             view.deleteSelectedCards();
+            cardsList.currentIndex = Math.min(indexAfterDelete, view.rowCount - 1);
           } finally {
-            delete view.__mcDeleteExtra;
+            delete view.__mcDeleteAsked;
+            regroup(view);
           }
-          cardsList.currentIndex = Math.min(indexAfterDelete, view.rowCount - 1);
         };
         cardsPane.__mcDupDelete = true;
         restorers.push(() => {
@@ -5730,12 +5894,19 @@ class CardEnhancer {
           return;
         }
         const until = Date.now() + 8000;
+        // eine zweite angeklickte Mail löst die erste ab
+        w.clearTimeout(w.__mcSelectLater);
         const tryIt = () => {
           const a3 = w.document.getElementById("tabmail")?.currentAbout3Pane;
           let idx = -1;
           try {
             // erst in den Treffern der neuen Suche: solange der Index antwortet, steht noch die vorige Ansicht da
             const ready = this.isSearchFolder(a3?.gFolder) && this.searchRun?.stage != "index";
+            // jede neue Suche beginnt ohne Auswahl: ist schon eine da, hat der Nutzer selbst gewählt, und dabei bleibt es
+            // (sonst träfe sein nächstes „Löschen“ eine andere Mail)
+            if (ready && a3.threadTree?.selectedIndex >= 0) {
+              return;
+            }
             idx = ready && a3.gDBView ? a3.gDBView.findIndexOfMsgHdr(hdr, true) : -1;
           } catch {} // gewollt: Suche läuft noch, später erneut
           if (idx >= 0 && a3.threadTree) {
@@ -5744,10 +5915,10 @@ class CardEnhancer {
             return;
           }
           if (Date.now() < until) {
-            w.setTimeout(tryIt, 200);
+            w.__mcSelectLater = w.setTimeout(tryIt, 200);
           }
         };
-        w.setTimeout(tryIt, 200);
+        w.__mcSelectLater = w.setTimeout(tryIt, 200);
       };
       const render = (card, mails) => {
         const old = d.getElementById("mcRecentMail");
@@ -6113,14 +6284,8 @@ class CardEnhancer {
         return;
       }
       el.__mcWidthWatch = this;
-      // Startwert: die Breite der Ordnerliste in der Mail
-      if (!Services.prefs.getIntPref(WIDTH_PREF, 0) && tab.mode?.name == "mail3PaneTab") {
-        const width = Math.round(el.getBoundingClientRect().width);
-        if (width >= 160) {
-          // nie schmaler als Apple Mails 206 px; Thunderbirds Vorgabe (198) ist keine eigene Wahl
-          Services.prefs.setIntPref(WIDTH_PREF, Math.max(width, 206));
-        }
-      }
+      // (kein Startwert aus der gemessenen Breite: beim ersten Aufruf ist die Leiste oft noch nicht ausgelegt, dann blieb
+      // nichts gespeichert; bis zum ersten Ziehen gilt der Ersatzwert 206)
       // Nur echtes Ziehen am Trenner zählt als neue Breite – übernommen erst
       // beim Loslassen und nie schmaler als 160 px (nicht das Einrichten der
       // Seite, Animationen oder Thunderbirds Mindestbreiten)
@@ -11704,6 +11869,7 @@ class CardEnhancer {
       ["hookSideFloat", hookSideFloat],
       ["hookGlow", hookGlow],
       ["hookMarkTags", hookMarkTags],
+      ["SendLater.hookOutbox", () => SendLater.hookOutbox(w, { push: fn => this.addWinRestorer(w, fn) })],
       ["UpdateNote.hook", () => UpdateNote.hook(w, this.restorers)],
       ["FifthSpace.attach", () => FifthSpace.attach(w, this.restorers)],
       ["hookLooseTabs", () => hookLooseTabs(w, this.restorers)],
@@ -11935,6 +12101,7 @@ var extensionRoot = null; // rootURI der Erweiterung, für resource://mailcards/
 var extensionVersion = ""; // hängt an den Stylesheet-Adressen, damit ein Update sofort greift
 // Projektseite, einzige Quelle ist homepage_url im Manifest (Weiterempfehlen im Info-Fenster)
 var extensionHomepage = "";
+var extensionStartupReason = ""; // Startgrund von Thunderbird (ADDON_INSTALL, ADDON_UPGRADE, APP_STARTUP …)
 var extensionBaseURL = ""; // moz-extension://…/ – für die eingebettete Einstellungsseite
 
 this.mailCards = class extends ExtensionCommon.ExtensionAPI {
@@ -12021,6 +12188,9 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           // sie wieder ein (timezoneSupport)
           if ((value === null || value === def) && key != "timezoneSupport") {
             Services.prefs.clearUserPref(pref); // Standard: nichts im Profil speichern
+            // gibt eine Richtlinie eine andere, nicht gesperrte Vorgabe, gälte sonst sie statt der Wahl (Zurücksetzen
+            // mit null führt dagegen auf die Vorgabe der Richtlinie)
+            if (value !== null && readSetting(spec) !== def && !Services.prefs.prefIsLocked(pref)) writePrefValue(pref, def);
           } else if (type == "bool") {
             Services.prefs.setBoolPref(pref, !!value);
           } else if (type == "int") {
@@ -12048,6 +12218,8 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
           extensionRoot ||= context.extension.rootURI;
           extensionVersion ||= context.extension.version;
           extensionBaseURL ||= context.extension.baseURL;
+          extensionStartupReason ||= context.extension.startupReason || "";
+          extensionHomepage ||= context.extension.manifest?.homepage_url || "";
           if (enhancer) {
             return;
           }
@@ -12071,6 +12243,7 @@ this.mailCards = class extends ExtensionCommon.ExtensionAPI {
     extensionVersion = this.extension.version;
     extensionHomepage = this.extension.manifest.homepage_url || "";
     extensionBaseURL = this.extension.baseURL;
+    extensionStartupReason = this.extension.startupReason || "";
     log("start (onStartup)", { version: this.extension.version }, Services.appinfo.version);
     enhancer = new CardEnhancer({});
     enhancer.start();

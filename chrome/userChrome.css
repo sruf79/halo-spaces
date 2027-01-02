@@ -4520,6 +4520,37 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   display: none !important;
 }
 
+/* Adresse des Links unter der Maus als Einblendung unten links über der Mail (linkAdresse, lesen.js): Aussehen der
+   Tooltips, eine Zeile, „…“ in der Mitte, damit Anfang und Ende lesbar bleiben; nimmt keine Klicks an */
+:root[windowtype="mail:messageWindow"] #statusbar-display:not([hidden]) {
+  display: flex !important;
+  position: fixed !important;
+  inset-inline-start: 8px !important;
+  bottom: 8px !important;
+  z-index: 20 !important;
+  box-sizing: border-box !important;
+  max-width: 60% !important;
+  padding: 4px 10px !important;
+  border: 0.5px solid var(--mt-popover-border) !important;
+  border-radius: var(--mt-radius-popup, 12px) !important;
+  background: var(--mt-popover-bg) !important;
+  color: var(--mt-text) !important;
+  font: calc(12px * var(--mt-font-scale, 1)) var(--mt-font, -apple-system) !important;
+  pointer-events: none !important;
+}
+
+:root[windowtype="mail:messageWindow"] #statusbar-display > .statuspanel-label {
+  min-width: 0 !important;
+  margin: 0 !important;
+  padding: 0 !important;
+  /* Thunderbirds Feld bringt eigene Fläche und Rand mit: nur der Kasten außen (dunkel sonst unlesbar) */
+  background: none !important;
+  border: none !important;
+  border-radius: 0 !important;
+  box-shadow: none !important;
+  color: inherit !important;
+}
+
 /* … und ohne Betreff in der Titelleiste – er steht im Mailkopf direkt
    darunter; der Streifen bleibt zum Verschieben und für die Fensterknöpfe.
    Ebenso beim Verfassen („Write: …“): der Betreff steht in den Kopfzeilen.

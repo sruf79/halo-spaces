@@ -223,6 +223,26 @@ function setTaskCancelled(item) {
   }
 }
 
+// Aufgaben, deren Änderung die Liste abgelehnt hat: Hinweis unten im Hauptfenster, einer je Liste
+function showTasksNotSaved(win, tasks) {
+  const lists = new Map();
+  for (const t of tasks) {
+    lists.set(t.calendar, [...(lists.get(t.calendar) || []), t]);
+  }
+  for (const [calendar, group] of lists) {
+    try {
+      const w = win.specialTabs ? win : Services.wm.getMostRecentWindow("mail:3pane");
+      if (w) {
+        // Anführungszeichen stehen nur um einen Titel, nie um eine Anzahl
+        group.length == 1 ? showSaveFailed(w, group[0].title || "", calendar)
+          : showSaveFailed(w, "", calendar, null, tr("{n} tasks couldn’t be saved to “{calendar}”.", { n: group.length, calendar: calendar.name }));
+      }
+    } catch (e) {
+      log("task save notice error", String(e).slice(0, 160));
+    }
+  }
+}
+
 async function reopenTasks(win, tasks) {
   const done = tasks.filter(t => t?.isCompleted);
   if (!done.length) {
@@ -231,6 +251,7 @@ async function reopenTasks(win, tasks) {
   if (!await confirmReopen(win, done.length)) {
     return true;
   }
+  const failed = [];
   if (typeof win.doTransaction != "function") {
     // (Fenster ohne Thunderbirds Transaktion: wie bisher direkt)
     for (const task of done) {
@@ -242,8 +263,10 @@ async function reopenTasks(win, tasks) {
         await task.calendar.modifyItem(copy, task);
       } catch (e) {
         log("reopen task error", e);
+        failed.push(task);
       }
     }
+    showTasksNotSaved(win, failed);
     return true;
   }
   // (über die Speicher-Reihe, auf frischem Stand: eine Änderung davor geht nicht verloren)
@@ -256,7 +279,11 @@ async function reopenTasks(win, tasks) {
     copy.percentComplete = 0;
     copy.completedDate = null;
     return { item: copy, old: cur, calendar: copy.calendar };
-  }).catch(e => log("reopen task error", e))));
+  }).catch(e => {
+    log("reopen task error", e);
+    failed.push(task);
+  })));
+  showTasksNotSaved(win, failed);
   return true;
 }
 
@@ -265,47 +292,47 @@ async function reopenTasks(win, tasks) {
 // Schreibgeschützte Listen bleiben unverändert. Ergebnis: Anzahl geänderter Aufgaben
 async function archiveTasks(win, tasks, on) {
   const seen = new Set();
-  const jobs = [];
+  const jobs = [], items = [], failed = [];
   let n = 0;
-  win.startBatchTransaction?.();
-  try {
-    for (const task of tasks || []) {
-      const item = task?.parentItem || task;
-      if (!item?.isTodo?.() || seen.has(item.hashId) || isTaskArchived(item) == on || item.calendar?.readOnly) {
-        continue;
-      }
-      seen.add(item.hashId);
-      const change = cur => {
-        if (!cur || isTaskArchived(cur) == on || cur.calendar?.readOnly) {
-          return null;
-        }
-        const copy = cur.clone();
-        if (on) {
-          copy.setProperty(TASK_ARCHIVED_PROP, "1");
-        } else {
-          copy.deleteProperty(TASK_ARCHIVED_PROP);
-          // (U13bA) Verpasstes nicht nachholen: alles bis jetzt gilt als bestätigt, Künftiges meldet sich wieder
-          // (ohne Zone als zweiten Wert: sonst nähme Thunderbird die örtliche Uhrzeit wörtlich als UTC)
-          const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
-          copy.alarmLastAck = cal.dtz.jsDateToDateTime(new Date());
-        }
-        return { item: copy, old: cur, calendar: copy.calendar };
-      };
-      // (über die Speicher-Reihe: eine Änderung davor, z. B. Complete, geht nicht verloren, ein Fehler wird gezählt)
-      jobs.push(typeof win.doTransaction == "function"
-        ? saveTaskChange(win, item, change)
-        : Promise.resolve().then(() => item.calendar.modifyItem(change(item).item, item)));
+  // (den Stapel nicht offen halten, bis der Server geantwortet hat: sonst landete alles Weitere darin)
+  const commit = sharedUndoStep(win);
+  for (const task of tasks || []) {
+    const item = task?.parentItem || task;
+    if (!item?.isTodo?.() || seen.has(item.hashId) || isTaskArchived(item) == on || item.calendar?.readOnly) {
+      continue;
     }
-    for (const r of await Promise.allSettled(jobs)) {
-      if (r.status == "fulfilled") {
-        n++;
+    seen.add(item.hashId);
+    items.push(item);
+    const change = cur => {
+      if (!cur || isTaskArchived(cur) == on || cur.calendar?.readOnly) {
+        return null;
+      }
+      const copy = cur.clone();
+      if (on) {
+        copy.setProperty(TASK_ARCHIVED_PROP, "1");
       } else {
-        log("archive task error", r.reason);
+        copy.deleteProperty(TASK_ARCHIVED_PROP);
+        // (U13bA) Verpasstes nicht nachholen: alles bis jetzt gilt als bestätigt, Künftiges meldet sich wieder
+        // (ohne Zone als zweiten Wert: sonst nähme Thunderbird die örtliche Uhrzeit wörtlich als UTC)
+        const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+        copy.alarmLastAck = cal.dtz.jsDateToDateTime(new Date());
       }
-    }
-  } finally {
-    win.endBatchTransaction?.();
+      return { item: copy, old: cur, calendar: copy.calendar };
+    };
+    // (über die Speicher-Reihe: eine Änderung davor, z. B. Complete, geht nicht verloren, ein Fehler wird gezählt)
+    jobs.push(typeof win.doTransaction == "function"
+      ? saveTaskChange(win, item, change, commit)
+      : Promise.resolve().then(() => item.calendar.modifyItem(change(item).item, item)));
   }
+  for (const [i, r] of (await Promise.allSettled(jobs)).entries()) {
+    if (r.status == "fulfilled") {
+      n++;
+    } else {
+      failed.push(items[i]);
+      log("archive task error", r.reason);
+    }
+  }
+  showTasksNotSaved(win, failed);
   return n;
 }
 
@@ -531,23 +558,41 @@ function datelessSeries(item) {
 // Änderungen an derselben Aufgabe nacheinander speichern: Bis ein langsamer Server
 // geantwortet hat, zeigt die Liste noch den alten Stand; eine zweite Änderung auf dieser
 // Grundlage nähme die erste zurück (oder löste eine falsche Konfliktfrage aus). Je Aufgabe
-// (id, für alle Fenster und Listen gemeinsam) eine Kette mit dem Kalender, in dem sie
-// zuletzt lag – „Move to List“ kann noch laufen
+// (Kalender und id, für alle Fenster gemeinsam) eine Kette; dieselbe id in einer anderen Liste
+// ist eine andere Aufgabe. moves: Kalender-id → Kalender, in den die Aufgabe seither gezogen ist;
+// „Move to List“ kann noch laufen, dann gehört auch der Schlüssel der neuen Liste zur Kette
 const TASK_SAVES = new Map();
+const taskSaveKey = (id, calendar) => `${calendar?.id}:${id}`;
 // so lange wartet die nächste Änderung höchstens auf eine Antwort des Servers
 const TASK_SAVE_WAIT_MS = 30000;
 
-// job(calendar, waited) läuft, sobald die vorige Änderung fertig, gescheitert oder
+// job(calendar, waited, moving) läuft, sobald die vorige Änderung fertig, gescheitert oder
 // waitMs ohne Antwort ist; gibt er einen Kalender zurück, liegt die Aufgabe ab dann dort.
+// moving(ziel) meldet einen Umzug vor dem Speichern: Änderungen in der neuen Liste warten dann auch.
 // Rückgabe: Versprechen dieses Auftrags (auch sein Fehler)
 function queueTaskSave(id, calendar, job, waitMs = TASK_SAVE_WAIT_MS) {
-  const chain = TASK_SAVES.get(id) || { calendar, tail: null };
+  const key = taskSaveKey(id, calendar);
+  const chain = TASK_SAVES.get(key) || { moves: new Map(), keys: new Set([key]), tail: null };
   const waited = !!chain.tail;
   let timer = null;
+  const moving = target => {
+    const to = taskSaveKey(id, target);
+    // (nicht, wenn dort schon eine gleichnamige Aufgabe speichert oder diese Kette nach Ablauf der Frist zu Ende ist)
+    if (!TASK_SAVES.has(to) && TASK_SAVES.get(key) == chain) {
+      chain.keys.add(to);
+      TASK_SAVES.set(to, chain);
+    }
+  };
   const run = async () => {
-    const moved = await job(chain.calendar, waited);
-    if (moved) {
-      chain.calendar = moved;
+    const from = chain.moves.get(calendar?.id) || calendar;
+    const moved = await job(from, waited, moving);
+    if (moved && moved != from) {
+      for (const [old, at] of chain.moves) {
+        if (at.id == from?.id) {
+          chain.moves.set(old, moved);
+        }
+      }
+      chain.moves.set(from?.id, moved);
     }
   };
   // (die Frist zählt ab dem Beginn des Auftrags, nicht ab dem Einreihen)
@@ -561,11 +606,11 @@ function queueTaskSave(id, calendar, job, waitMs = TASK_SAVE_WAIT_MS) {
   const tail = Promise.race([done.catch(() => {}), expired]).then(() => { // gewollt: den Fehler bekommt der Aufrufer über done
     clearTimeout(timer);
     if (chain.tail == tail) {
-      TASK_SAVES.delete(id);
+      chain.keys.forEach(k => TASK_SAVES.delete(k));
     }
   });
   chain.tail = tail;
-  TASK_SAVES.set(id, chain);
+  TASK_SAVES.set(key, chain);
   return done;
 }
 
@@ -612,11 +657,10 @@ async function currentTaskState(task, calendar) {
 
 // Eine Änderung an einer Aufgabe speichern: der Reihe nach und immer auf dem frischen Stand.
 // change(stand) gibt { item, old, calendar } für Thunderbirds Transaktion oder null (nichts
-// zu speichern); stand ist null, wenn die Aufgabe inzwischen gelöscht ist
-function saveTaskChange(win, task, change) {
-  // (gleich merken: das Aufgabenfenster kann schon zu sein, wenn der Auftrag an die Reihe kommt)
-  const commit = win.doTransaction;
-  return queueTaskSave(task.id, task.calendar, async (calendar, waited) => {
+// zu speichern); stand ist null, wenn die Aufgabe inzwischen gelöscht ist. commit: statt win.doTransaction
+// (sharedUndoStep); gleich gemerkt, das Aufgabenfenster kann schon zu sein, wenn der Auftrag an die Reihe kommt
+function saveTaskChange(win, task, change, commit = win.doTransaction) {
+  return queueTaskSave(task.id, task.calendar, async (calendar, waited, moving) => {
     let state;
     try {
       state = await currentTaskState(task, calendar);
@@ -632,9 +676,225 @@ function saveTaskChange(win, task, change) {
     if (!next) {
       return null;
     }
+    if (next.calendar != calendar) {
+      moving(next.calendar);
+    }
     await commit("modify", next.item, next.calendar, next.old, null);
+    if (next.calendar != calendar) {
+      await moveNoteDrafts(task.id, calendar, next.calendar);
+    }
     return next.calendar;
   });
+}
+
+// Getippte Notizen, die noch nicht gespeichert sind, je Aufgabe (hashId) und für alle Fenster, bis Thunderbird endet:
+// { item, hashId, inner, text, formatted, image, shown, base, stored, sent, failed }. shown: Markup, mit dem sie in der
+// Notiz steht; base: der gespeicherte Inhalt dazu; stored: gespeicherte Notiz (noteOf), auf der das Getippte beruht;
+// sent: die Notiz, wie sie gespeichert werden sollte; failed: Speichern gescheitert, die Notiz zeigt dann das Getippte
+// statt des Gespeicherten
+const NOTE_DRAFTS = new Map();
+// offene Ansichten: bekommen die hashId, sobald das Speichern ihrer Notiz gescheitert ist
+const NOTE_VIEWS = new Set();
+const noteOf = item => JSON.stringify([item.descriptionText || "", item.descriptionHTML || ""]);
+
+// Markup einer Notiz als Elemente, mit Thunderbirds Filter bereinigt (kein Skript, keine Ereignisse, keine Formulare), aber
+// anders als in seiner Anzeige samt Bildern und Stilen. Das Dokument dazu ruht: darin lädt auch kein Bild
+function parseNote(html, ndoc) {
+  const utils = Cc["@mozilla.org/parserutils;1"].getService(Ci.nsIParserUtils);
+  const box = ndoc.implementation.createHTMLDocument("").createElement("div");
+  box.append(utils.parseFragment(html, utils.SanitizerDropForms | utils.SanitizerAllowStyle, false, Services.io.newURI(ndoc.baseURI), box));
+  return box;
+}
+
+// Thunderbirds Anzeige wirft Bilder aus der Notiz (textToHtmlDocumentFragment, SanitizerDropMedia); wer dann ein Wort
+// ändert, speicherte sie ohne ihre Bilder. Deshalb hier dieselbe bereinigte Notiz samt Bildern: eingebettete (data:) sind
+// zu sehen, die Adresse aller anderen wartet in data-mc-src (nichts lädt aus dem Netz), setNote() schreibt sie zurück.
+// Übernommen werden nur die Merkmale unten, nie das fremde Element selbst (das Dokument hat Rechte der Erweiterung).
+// null: die Notiz hat kein Bild, Thunderbirds Anzeige stimmt
+function noteWithImages(cal, item, ndoc) {
+  const html = item.descriptionHTML || "";
+  if (!/<img\b/i.test(html)) {
+    return null;
+  }
+  const source = parseNote(html, ndoc);
+  const imgs = [...source.querySelectorAll("img")];
+  // (Platzhalter aus privaten Zeichen: sie überstehen das Bereinigen als Text)
+  imgs.forEach((img, i) => {
+    img.before(`\uE000${i}\uE001`);
+    img.remove();
+  });
+  const image = from => {
+    const src = from.getAttribute("src") || "";
+    const img = ndoc.createElement("img");
+    img.setAttribute(/^data:image\//i.test(src) ? "src" : "data-mc-src", src);
+    for (const name of ["alt", "title", "width", "height"]) {
+      from.hasAttribute(name) && img.setAttribute(name, from.getAttribute(name));
+    }
+    return img;
+  };
+  const place = node => {
+    for (const child of [...node.childNodes]) {
+      if (child.nodeType != 3) {
+        place(child);
+      } else if (child.data.includes("\uE000")) {
+        const parts = child.data.split(/\uE000(\d+)\uE001/).map((part, i) => (i % 2 && imgs[part] ? image(imgs[part]) : part));
+        child.before(...parts.filter(part => part !== ""));
+        child.remove();
+      }
+    }
+  };
+  const shown = cal.view.textToHtmlDocumentFragment("", ndoc, source.innerHTML);
+  place(shown);
+  return shown;
+}
+
+// Links einer gezeigten Notiz öffnen im Browser, beim Bearbeiten nicht
+function hookNoteLinks(root, ndoc) {
+  for (const a of root.querySelectorAll("a")) {
+    a.addEventListener("click", event => {
+      event.preventDefault();
+      if (event.isTrusted && ndoc.designMode != "on") {
+        try {
+          openTaskLink(a.getAttribute("href"));
+        } catch {} // Kandidat fürs Protokoll: Klick ohne Wirkung, der Nutzer merkt es
+      }
+    });
+  }
+}
+
+// Getippte Notiz in die Aufgabe schreiben
+function setNote(item, { inner, text, formatted, image }) {
+  if (!formatted || !(text.trim() || image)) { // (ein Bild ohne Text ist keine leere Notiz)
+    item.descriptionText = text;
+    return;
+  }
+  const html = inner.replace(/<img\b(?:"[^"]*"|[^">])*>/gi, tag => tag.replace(' data-mc-src="', ' src="'));
+  item.descriptionHTML = html;
+  if (!image) {
+    return;
+  }
+  // Thunderbird hängt das Markup an den Text, den es daraus gewinnt. Ein Bild allein ergibt keinen, dann wäre die Notiz leer
+  if (!item.descriptionText) {
+    item.setProperty("DESCRIPTION", tr("Image"));
+    item.setPropertyParameter("DESCRIPTION", "ALTREP", `data:text/html,${encodeURIComponent(html)}`);
+  }
+  if (!/<img\b/i.test(item.descriptionHTML || "")) {
+    throw new Error("note image lost"); // (lieber nicht speichern: das Getippte bleibt stehen, die alte Notiz auch)
+  }
+}
+
+// „Move to List“: die hashId enthält den Kalender, ungespeicherte Notizen ziehen deshalb mit um (bei einer Serie die
+// aller Vorkommen), sonst fände die Aufgabe in der neuen Liste ihr Getipptes nicht
+async function moveNoteDrafts(id, from, to) {
+  for (const draft of [...NOTE_DRAFTS.values()].filter(x => x.item.id == id && x.item.calendar.id == from.id)) {
+    try {
+      const moved = await currentTaskState(draft.item, to);
+      if (!moved || NOTE_DRAFTS.get(draft.hashId) != draft) {
+        continue;
+      }
+      NOTE_DRAFTS.delete(draft.hashId);
+      Object.assign(draft, { item: moved, hashId: moved.hashId });
+      NOTE_DRAFTS.set(draft.hashId, draft);
+      if (draft.failed) {
+        NOTE_VIEWS.forEach(show => show(draft.hashId));
+      }
+    } catch (e) {
+      log("task note move error", e);
+    }
+  }
+}
+
+// Löschen über dieselbe Reihe und auf frischem Stand: eine Änderung, die noch gespeichert wird, brächte die Aufgabe
+// sonst zurück oder ginge mit dem alten Stand der Serie verloren. tasks: eine Aufgabe oder Vorkommen derselben Serie;
+// whole: ganz löschen, sonst nur diese Vorkommen; commit: statt win.doTransaction (sharedUndoStep).
+// Ergebnis false: inzwischen eine einzelne Aufgabe, sie bleibt
+async function deleteTaskQueued(win, tasks, whole, extResponse = null, commit = win.doTransaction) {
+  const [task] = tasks;
+  let kept = false;
+  await queueTaskSave(task.id, task.calendar, async (calendar, waited) => {
+    let parent, states = tasks;
+    try {
+      parent = await calendar.getItem(task.id);
+      if (!whole) {
+        states = await Promise.all(tasks.map(t => currentTaskState(t, calendar)));
+      }
+    } catch (e) {
+      // (nicht lesbar: wie in saveTaskChange)
+      if (waited) {
+        throw e;
+      }
+      log("task fresh state error", e);
+      parent = task.parentItem || task;
+    }
+    if (!parent) {
+      return; // schon gelöscht
+    }
+    if (whole) {
+      await commit("delete", parent, parent.calendar, null, null, extResponse);
+      return;
+    }
+    const found = states.filter(Boolean), occurrences = found.filter(t => t.parentItem && t.parentItem != t);
+    kept = found.length > occurrences.length;
+    if (occurrences.length) {
+      const next = parent.clone();
+      occurrences.forEach(t => next.recurrenceInfo.removeOccurrenceAt(t.recurrenceId));
+      await commit("modify", next, next.calendar, parent, null, extResponse);
+    }
+  });
+  return !kept;
+}
+
+// Mehrere Änderungen als ein Schritt zum Rückgängigmachen, auch wenn sie erst nach und nach an die Reihe kommen:
+// Thunderbirds Stapel wird mit der ersten angelegt und sofort beendet (sonst landete bei einem hängenden Server alles
+// Weitere darin), jede Änderung kommt einzeln hinein. Ist der Schritt schon rückgängig gemacht, zählt sie für sich
+function sharedUndoStep(win) {
+  let batch;
+  return (...args) => {
+    if (batch === undefined && typeof win.startBatchTransaction == "function") {
+      win.startBatchTransaction();
+      batch = win.gCalBatchTransaction || null;
+      win.endBatchTransaction();
+    }
+    if (!batch || win.gCalTransactionMgr?.undoStack?.includes(batch) === false) {
+      return win.doTransaction(...args);
+    }
+    // (doTransaction wählt den Stapel gleich beim Aufruf, vor dem ersten Warten)
+    const before = win.gCalBatchTransaction;
+    win.gCalBatchTransaction = batch;
+    try {
+      return win.doTransaction(...args);
+    } finally {
+      win.gCalBatchTransaction = before;
+    }
+  };
+}
+
+// Aufgaben im Hauptfenster löschen (Entf, Kontextmenü, „…“, Ausschneiden): Rückfragen und Umfang wie Thunderbirds
+// deleteOccurrences (calendar-views-utils.js), gelöscht wird über die Speicher-Reihe. Abbrechen löscht nichts
+async function deleteTasks(win, items, useParent, noConfirm, extResponse = null) {
+  const { cal } = ChromeUtils.importESModule("resource:///modules/calendar/calUtils.sys.mjs");
+  if (!cal.window.promptDeleteItems(items)) {
+    return;
+  }
+  const jobs = new Map();
+  let answer = noConfirm ? 1 : 0; // 1 nur diese, 3 alle; gilt für die ganze Auswahl
+  for (const item of items.filter(t => cal.acl.isCalendarWritable(t.calendar))) {
+    const key = `${item.calendar.id}:${item.id}`;
+    const job = jobs.get(key) || { tasks: [], whole: useParent || item.parentItem == item || win.countOccurrences?.(item) == 1 };
+    if (!job.whole && !answer) {
+      answer = win.promptOccurrenceModification(item, false, "delete")[2];
+      if (!answer) {
+        return;
+      }
+    }
+    job.whole ||= answer == 3;
+    job.tasks.push(item);
+    jobs.set(key, job);
+  }
+  const commit = jobs.size > 1 ? sharedUndoStep(win) : win.doTransaction;
+  const ext = extResponse || { responseMode: Ci.calIItipItem.USER };
+  await Promise.all([...jobs.values()].map(j =>
+    deleteTaskQueued(win, j.tasks, j.whole, ext, commit).catch(e => log("task delete error", e))));
 }
 
 // Erinnerung am Inhalt wiedererkennen (Aktion, Bezug, Abstand bzw. fester Zeitpunkt)
@@ -659,6 +919,19 @@ function swapAlarm(alarms, shown, chosen, next) {
     rest.splice(Math.max(at, 0), 0, next);
   }
   return rest;
+}
+
+// Nach dem Entfernen von Start oder Fälligkeit: Erinnerungen, die sich auf das fehlende Datum beziehen, meldeten
+// sich nie und gehen mit; die übrigen (auch mit festem Zeitpunkt) bleiben
+function dropLostAlarms(it) {
+  const { ALARM_RELATED_START, ALARM_RELATED_END } = Ci.calIAlarm;
+  const all = it.getAlarms();
+  const keep = all.filter(a => !(a.related == ALARM_RELATED_START && !it.entryDate?.isValid) &&
+    !(a.related == ALARM_RELATED_END && !it.dueDate?.isValid));
+  if (keep.length < all.length) {
+    it.clearAlarms();
+    keep.forEach(a => it.addAlarm(a));
+  }
 }
 
 // Zustand (setTaskStage) als Änderung für saveTaskChange
@@ -1053,9 +1326,11 @@ function hookTaskInfo(win, restorers, solo = null) {
   };
   // Offene Eingabe (Titel, Ort, URL, Notiz, Datum): { hashId, alive(), flush() }. Solange sie
   // offen ist, zeichnet ein Abgleich derselben Aufgabe nichts neu (pending), sonst wäre
-  // das Getippte weg; nachgeholt wird nach dem Ende der Eingabe
+  // das Getippte weg; nachgeholt wird nach dem Ende der Eingabe. idle(): nur noch offen, weil das Speichern
+  // gescheitert ist, und ohne Fokus; dann wird neu gezeichnet und das Getippte danach wieder eingesetzt
+  // (suspend() nimmt es heraus und gibt zurück, was es wieder einsetzt)
   let editing = null;
-  let closing = false; // (das eigene Fenster schließt gerade: keine Rückfrage mehr, nur dieses Vorkommen)
+  let closing = false; // (das eigene Fenster schließt oder halo.spaces wird abgeschaltet: keine Rückfrage mehr, nur dieses Vorkommen)
   let pending = false;
   const editOpen = () => {
     if (editing && !editing.alive()) {
@@ -1063,13 +1338,29 @@ function hookTaskInfo(win, restorers, solo = null) {
     }
     return editing;
   };
+  const focused = node => doc.activeElement == node && doc.hasFocus();
+  const editBusy = () => {
+    const open = editOpen();
+    return open && !open.idle?.() ? open : null;
+  };
+  let resume = null;
+  const suspendIdle = () => {
+    const open = editOpen();
+    if (open?.idle?.()) {
+      resume = open.suspend();
+      editing = null;
+    }
+  };
+  // Eine nach einem Fehler offen gebliebene Notiz hat keinen Fokus, ihr fehlt also das Verlassen: vor der nächsten Eingabe
+  // speichern, sonst bliebe sie offen und nähme später den Text einer anderen Aufgabe auf
+  const leaveNote = () => editing?.ndoc && editOpen()?.flush();
   // nach dem Ende einer Eingabe: aufgeschobenen Stand zeigen (hat das eigene Speichern
   // schon neu gezeichnet, ist pending wieder aus)
   const settle = async job => {
     try {
       await job;
     } catch {} // gewollt: Fehler beim Speichern meldet save selbst
-    if (pending && !editOpen()) {
+    if (pending && !editBusy()) {
       pending = false;
       reshow();
     }
@@ -1077,7 +1368,12 @@ function hookTaskInfo(win, restorers, solo = null) {
   // abgebrochen: Feld bzw. Titel und Notiz wieder mit dem gespeicherten Stand
   const reshow = () => {
     try {
-      solo ? solo.reshow?.() : view.onSelect();
+      if (solo) {
+        suspendIdle();
+        solo.reshow?.();
+      } else {
+        view.onSelect();
+      }
     } catch (e) {
       log("task info reshow error", e);
     }
@@ -1104,7 +1400,8 @@ function hookTaskInfo(win, restorers, solo = null) {
   // sonst fragt ein Vorkommen nach. shift: Datumsfeld, das bei „Alle“ die Serie
   // um dieselbe Spanne verschiebt wie das Vorkommen (statt sie auf dessen Tag zu setzen).
   // target: die Aufgabe, deren Feld bearbeitet wurde – gespeichert wird beim
-  // Verlassen erst nach dem Klick, der schon eine andere Aufgabe gewählt haben kann
+  // Verlassen erst nach dem Klick, der schon eine andere Aufgabe gewählt haben kann.
+  // Ergebnis: true gespeichert, false nicht (schreibgeschützt, gelöscht), null in der Rückfrage abgebrochen
   const save = async (mutate, calendar = null, { series = false, occurrence = false, shift = null, target = null } = {}) => {
     const shown = target || tree.currentTask;
     let scope = saveScope(series, occurrence, closing,
@@ -1113,16 +1410,17 @@ function hookTaskInfo(win, restorers, solo = null) {
       scope = askOccurrence(shown, "edit");
       if (!scope) {
         reshow();
-        return;
+        return null;
       }
     }
     if (!shown || !writable(shown)) {
-      return;
+      return false;
     }
     // (der gezeigte Stand bestimmt nur, welche Aufgabe gemeint ist; geändert wird der frische,
     // sonst nähme die Änderung eine fremde oder die eigene vorige zurück)
     let refused = false;
     if (calendar) {
+      leaveNote(); // (noch in der alten Liste speichern, in der neuen fände das Getippte seine Aufgabe nicht mehr)
       tree.__mcMovingTo = calendar; // das Aufgabenfenster zieht mit um statt zu schließen
     }
     try {
@@ -1137,6 +1435,11 @@ function hookTaskInfo(win, restorers, solo = null) {
         if (shift && scope == "series" && old != cur) {
           const ms = shiftSeriesTime(wall(old[shift]), wall(cur[shift]), wall(item[shift]));
           item[shift] = ms == null ? null : fromWall(ms, !!(old[shift]?.isValid ? old[shift] : item[shift]).isDate);
+        }
+        // nie vor dem Start fällig: das andere Datum rückt auf das gerade geänderte (wie im Termin-Dialog)
+        const other = { entryDate: "dueDate", dueDate: "entryDate" }[shift];
+        if (other && item.entryDate?.isValid && item.dueDate?.isValid && item.entryDate.compare(item.dueDate) > 0) {
+          item[other] = item[shift].clone();
         }
         // eine Wiederholung braucht ein Datum: fällt das letzte weg, bleibt die Serie als einzelne Aufgabe
         const fix = datelessFix(!!(item.recurrenceInfo || item.parentItem?.recurrenceInfo), !!item.parentItem && item.parentItem != item,
@@ -1159,6 +1462,7 @@ function hookTaskInfo(win, restorers, solo = null) {
       tree.__mcMovingTo = null;
       reshow();
     }
+    return !refused;
   };
   let menu = null;
   const openMenu = (anchor, entries) => {
@@ -1202,8 +1506,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     const input = el("input", "mc-ti-input");
     input.type = type;
     input.value = value || "";
-    const old = [...host.childNodes];
-    let done = false;
+    let old = [...host.childNodes];
+    let done = false, failed = false;
     const finish = keep => {
       if (done) {
         return;
@@ -1213,18 +1517,40 @@ function hookTaskInfo(win, restorers, solo = null) {
       if (editing?.input == input) {
         editing = null;
       }
-      let job = null;
-      if (keep && input.value != (value || "")) {
-        job = apply(input.value);
+      const job = keep && input.value != (value || "") ? apply(input.value) : null;
+      if (job) {
+        // (nicht gespeichert: das Feld bleibt mit dem Getippten offen, Enter oder Verlassen versucht es noch einmal)
+        job.catch(() => {
+          done = false;
+          failed = true;
+          if (track && input.isConnected && !editOpen()) {
+            editing = entry;
+          }
+        });
       } else {
-        host.replaceChildren(...old);
+        host.replaceChildren(...old); // unverändert, abgebrochen oder (Titel) leer
       }
       settle(job);
       // (erst nach dem Speichern: done ist gesetzt, ein weiteres blur speichert nicht noch einmal)
       refocus();
     };
+    const entry = { input, hashId: tree.currentTask?.hashId, alive: () => !done && input.isConnected, flush: () => finish(true),
+      idle: () => failed && !focused(input),
+      suspend: () => {
+        const icon = host.closest(".mc-ti-row")?.dataset.icon;
+        return () => {
+          // (die Zeilen sind neu gebaut, der Titel ist derselbe Platz mit neuem Inhalt)
+          host = icon ? box.querySelector(`.mc-ti-row[data-icon="${icon}"] .mc-ti-value`) : host;
+          if (host) {
+            old = [...host.childNodes];
+            host.replaceChildren(...parts);
+            editing = entry;
+          }
+        };
+      } };
     if (track) {
-      editing = { input, hashId: tree.currentTask?.hashId, alive: () => !done && input.isConnected, flush: () => finish(true) };
+      leaveNote();
+      editing = entry;
     }
     input.addEventListener("keydown", event => {
       if (event.key == "Enter") {
@@ -1326,6 +1652,8 @@ function hookTaskInfo(win, restorers, solo = null) {
         }).box);
       }
       const old = [...v.childNodes];
+      // (nicht gespeichert: wieder das alte Datum, sonst bliebe ein totes Feld stehen)
+      const restore = () => wrap.isConnected && v.replaceChildren(...old);
       let done = false;
       const finish = keep => {
         if (done) {
@@ -1342,6 +1670,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         if (keep && value.getTime() !== before) {
           const dt = fromZoneDate(cal, value, isDate);
           job = save(it => (it[prop] = dt), null, { shift: prop, occurrence: prop == "completedDate", target: item });
+          job.catch(restore);
         } else {
           v.replaceChildren(...old);
         }
@@ -1349,6 +1678,7 @@ function hookTaskInfo(win, restorers, solo = null) {
         refocus();
       };
       // (auch das offene Datum bleibt stehen, wenn inzwischen eine vorige Änderung gespeichert ist)
+      leaveNote();
       editing = { input: wrap, hashId: item.hashId, alive: () => !done && wrap.isConnected, flush: () => finish(true) };
       wrap.addEventListener("keydown", event => {
         if (event.key == "Enter") {
@@ -1374,7 +1704,12 @@ function hookTaskInfo(win, restorers, solo = null) {
           }
           mini.panel.hidePopup();
           mini.panel.remove();
-          settle(save(it => (it[prop] = null), null, { shift: prop, target: item }));
+          const job = save(it => {
+            it[prop] = null;
+            dropLostAlarms(it);
+          }, null, { shift: prop, target: item });
+          job.catch(restore);
+          settle(job);
         });
         parts.push(b);
       }
@@ -1391,7 +1726,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     rowOf("sun")?.querySelector("input")?.addEventListener("change", event => {
       const wantAll = event.target.checked;
       save(it => {
-        const hour = zoneNow(cal).getHours() + 1;
+        const hour = Math.min(23, cal.dtz.now().hour + 1);
+        const tz = cal.dtz.defaultTimezone;
         const dates = ["entryDate", "dueDate"].filter(p => it[p]?.isValid);
         if (!dates.length) {
           if (wantAll) {
@@ -1409,14 +1745,17 @@ function hookTaskInfo(win, restorers, solo = null) {
             d.isDate = true;
             it[p] = d;
           } else if (cur.isDate) {
-            const js = zoneDate(cal, cur);
-            js.setHours(Math.min(23, hour), 0, 0, 0);
+            // (nach den Uhren der Zone des Kalenders: eine Uhrzeit, die am Rechner ausfällt, kann es dort geben)
+            let at = zoneShift(tz.tzid, wallDateAt(cur.year, cur.month, cur.day, hour, 0));
             // (Fälligkeit am selben Tag eine Stunde nach dem Start)
-            if (prev && js <= prev) {
-              js.setTime(prev.getTime() + 3600000);
+            if (prev && zoneInstant(tz.tzid, at) <= zoneInstant(tz.tzid, prev)) {
+              at = zoneShift(tz.tzid, prev, 60);
             }
-            prev = js;
-            it[p] = fromZoneDate(cal, js, false);
+            prev = at;
+            const dt = cal.createDateTime();
+            dt.resetTo(at.getFullYear(), at.getMonth(), at.getDate(), ...wallHM(at), 0, tz);
+            dt.isDate = false;
+            it[p] = dt;
           }
         }
       }).catch(() => {}); // gewollt: Fehler beim Speichern meldet save selbst
@@ -1499,7 +1838,7 @@ function hookTaskInfo(win, restorers, solo = null) {
     });
     on("bell", r => {
       const alarm = item.getAlarms()[0];
-      const mins = alarm?.offset ? Math.round(Math.abs(alarm.offset.inSeconds) / 60) : alarm ? -1 : null;
+      const mins = alarm?.offset ? Math.round((0 - alarm.offset.inSeconds) / 60) : alarm ? -1 : null;
       // (nur die sichtbare ändern; weitere, etwa aus anderen Programmen, bleiben)
       const shown = alarm ? alarmKey(alarm) : null;
       const chosen = alarmChoices.get(item) || alarmChoices.set(item, []).get(item);
@@ -1559,7 +1898,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!item || !writable(item) || titleCell.querySelector("input")) {
       return;
     }
-    editText(titleCell, item.title || "", text => text.trim() && save(it => (it.title = text.trim()), null, { target: item }));
+    editText(titleCell, item.title || "", text =>
+      (text.trim() ? save(it => (it.title = text.trim()), null, { target: item }) : null));
   };
   titleCell?.addEventListener("click", onTitle);
   // ohne Maus: Station nur bei beschreibbarer Aufgabe (render), Taste wie der Klick
@@ -1646,7 +1986,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     }
   }
   box.before(noteBar);
-  const FORMATTED = "b, i, u, strong, em, a, ul, ol, h1, h2, h3, h4, blockquote, pre, font, span[style], p[style], div[style]";
+  const FORMATTED = "b, i, u, strong, em, a, ul, ol, h1, h2, h3, h4, blockquote, pre, font, span[style], p[style], div[style], " +
+    "h5, h6, table, img, hr, s, strike, del, ins, sub, sup, code, tt, kbd, samp, var, mark, small, big, center, dl, q, cite";
   const onNoteKey = event => {
     const ndoc = frame.contentDocument;
     // ohne Maus: die Notiz ist über ihr Dokument eine Tab-Station, die Eingabetaste
@@ -1668,7 +2009,8 @@ function hookTaskInfo(win, restorers, solo = null) {
       noteState();
     }
   };
-  const onNoteClick = event => {
+  // (draftShown: von showDraft geöffnet, also ohne Zutun des Nutzers)
+  const onNoteClick = (event, draftShown = false) => {
     const item = tree.currentTask, ndoc = frame.contentDocument;
     if (!item || !ndoc?.body || ndoc.designMode == "on") {
       return;
@@ -1691,11 +2033,8 @@ function hookTaskInfo(win, restorers, solo = null) {
     // Text schon beim Verlassen festhalten: ein Klick auf eine andere Aufgabe
     // lädt deren Notiz in dasselbe Dokument, bevor hier gespeichert wird
     const snapNow = () => ndoc.body ? { inner: ndoc.body.innerHTML, text: ndoc.body.innerText.replace(/\n+$/, ""),
-      formatted: !!ndoc.body.querySelector(FORMATTED) } : null;
-    const end = snap => {
-      if (finished || frame.contentDocument != ndoc || !snap) {
-        return;
-      }
+      formatted: !!ndoc.body.querySelector(FORMATTED), image: !!ndoc.body.querySelector("img") } : null;
+    const close = () => {
       finished = true;
       // (vor dem Speichern lösen, sonst bliebe die eigene Änderung aufgeschoben)
       if (editing?.ndoc == ndoc) {
@@ -1706,20 +2045,66 @@ function hookTaskInfo(win, restorers, solo = null) {
       ndoc.designMode = "off";
       noteBar.hidden = true;
       doc.documentElement.removeAttribute("mc-task-note-edit");
-      if (snap.inner == before) {
+    };
+    const end = snap => {
+      if (finished || frame.contentDocument != ndoc || !snap) {
+        return;
+      }
+      close();
+      // Steht hier das Getippte eines gescheiterten Speicherns, misst sich eine Änderung am Gespeicherten, sonst gälte
+      // es beim nächsten Verlassen als unverändert
+      const prev = NOTE_DRAFTS.get(item.hashId);
+      const retry = !!prev?.failed && before == prev.shown;
+      const untouched = retry && snap.inner == before;
+      if (snap.inner == (retry ? prev.base : before)) {
+        if (retry) {
+          NOTE_DRAFTS.delete(item.hashId); // von Hand zurück auf den gespeicherten Stand
+        } else if (prev?.failed) {
+          pending = true; // (unberührt, aber ein gescheitertes Getipptes ist noch zu zeigen)
+        }
         place();
         settle(null);
         return;
       }
-      const { text } = snap;
-      const html = snap.formatted ? snap.inner : null;
-      settle(save(it => {
-        if (html && text.trim()) {
-          it.descriptionHTML = html;
-        } else {
-          it.descriptionText = text;
+      // Seit dem gescheiterten Speichern kam eine andere Notiz (anderes Gerät): ohne neues Tippen nie überschreiben, das
+      // Getippte bleibt gemerkt
+      if (untouched && noteOf(item) != prev.stored) {
+        place();
+        settle(null);
+        return;
+      }
+      const { inner, text, formatted, image } = untouched ? prev : snap;
+      const draft = { item, hashId: item.hashId, inner, text, formatted, image, shown: snap.inner, base: prev ? prev.base : before,
+        stored: noteOf(item), sent: null, failed: false };
+      NOTE_DRAFTS.set(draft.hashId, draft);
+      const job = save(it => {
+        if (untouched && noteOf(it) != draft.stored) {
+          throw new Error("note changed elsewhere"); // (wie oben, hier auf dem frischen Stand)
         }
-      }, null, { target: item }));
+        setNote(it, draft);
+        draft.sent = noteOf(it);
+      }, null, { target: item });
+      // (wie beim Titel bleibt das Getippte offen, und Verlassen oder Wechsel der Aufgabe versucht es noch einmal; ist
+      // die Aufgabe nicht mehr zu sehen oder ihr Fenster zu, steht es wieder da, sobald sie gezeigt wird)
+      const failed = () => {
+        draft.failed = true;
+        if (NOTE_DRAFTS.get(draft.hashId) == draft) {
+          NOTE_VIEWS.forEach(show => show(draft.hashId));
+        }
+      };
+      job.then(saved => {
+        const last = NOTE_DRAFTS.get(draft.hashId);
+        if (saved === false) {
+          failed(); // (ohne Fehler, aber auch nicht gespeichert)
+        } else if (last == draft) {
+          NOTE_DRAFTS.delete(draft.hashId); // gespeichert oder in der Rückfrage verworfen
+        } else if (last && saved) {
+          // inzwischen weitergetippt: dies ist jetzt das Gespeicherte
+          last.base = draft.inner;
+          last.stored = draft.sent ?? last.stored;
+        }
+      }, failed);
+      settle(job);
     };
     const onBlur = () => {
       const snap = snapNow();
@@ -1727,21 +2112,83 @@ function hookTaskInfo(win, restorers, solo = null) {
     };
     // offen, solange der Text bearbeitbar ist; ein Wechsel der Aufgabe speichert sofort
     editing = { ndoc, hashId: item.hashId, alive: () => !finished && frame.contentDocument == ndoc && ndoc.designMode == "on",
-      flush: () => end(snapNow()) };
+      flush: () => end(snapNow()),
+      idle: () => !noteBusy && (draftShown === true || !!NOTE_DRAFTS.get(item.hashId)?.failed) && !focused(frame),
+      suspend: () => {
+        // (hier unberührt: es gilt der gemerkte Stand, ein anderes Fenster kann ihn schon gespeichert oder geändert haben)
+        const snap = snapNow(), draft = NOTE_DRAFTS.get(item.hashId);
+        if (snap && snap.inner != before && draft?.failed) {
+          Object.assign(draft, snap, { shown: snap.inner });
+        }
+        close();
+        return null; // (wieder eingesetzt von showDraft)
+      } };
     frame.contentWindow.addEventListener("blur", onBlur);
   };
+  // nach dem Neuzeichnen: Bilder der Notiz, die Thunderbirds Anzeige weglässt
+  const showImages = () => {
+    const item = tree.currentTask, ndoc = frame.contentDocument;
+    try {
+      const shown = item && ndoc?.body && ndoc.designMode != "on" ? noteWithImages(cal, item, ndoc) : null;
+      if (shown) {
+        hookNoteLinks(shown, ndoc);
+        ndoc.body.replaceChildren(shown);
+      }
+    } catch (e) {
+      log("task note images error", e);
+    }
+  };
+  // nach dem Neuzeichnen: eine gescheiterte Notiz wieder mit dem Getippten zeigen und offen halten (in einer
+  // schreibgeschützten Liste nur zeigen)
+  const showDraft = () => {
+    const item = tree.currentTask, ndoc = frame.contentDocument;
+    const draft = item && NOTE_DRAFTS.get(item.hashId);
+    if (!draft?.failed || !ndoc?.body || ndoc.designMode == "on") {
+      return;
+    }
+    draft.base = ndoc.body.innerHTML;
+    if (draft.base == draft.inner || noteOf(item) == draft.sent) {
+      NOTE_DRAFTS.delete(item.hashId); // doch angekommen
+      return;
+    }
+    // (nicht über Thunderbirds textToHtmlDocumentFragment: das wirft Bilder und Stile hinaus)
+    ndoc.body.replaceChildren(...[...parseNote(draft.inner, ndoc).childNodes].map(n => ndoc.importNode(n, true)));
+    draft.shown = ndoc.body.innerHTML;
+    if (!editOpen()) {
+      onNoteClick(null, true);
+    }
+    sizeNote();
+    place();
+  };
+  const onDraftFailed = hashId => {
+    if (tree.currentTask?.hashId != hashId) {
+      return;
+    }
+    if (editBusy()) {
+      pending = true;
+    } else {
+      reshow();
+    }
+  };
+  NOTE_VIEWS.add(onDraftFailed);
   const noteDoc = () => frame.contentDocument;
+  // (ein Bild hat seine Höhe erst, wenn es geladen ist)
+  const onNoteImage = () => {
+    sizeNote();
+    place();
+  };
   const hookNote = () => {
+    noteDoc()?.addEventListener("load", onNoteImage, true);
     noteDoc()?.addEventListener("click", onNoteClick);
     noteDoc()?.addEventListener("keydown", onNoteKey, true);
   };
   // Notiz nur so hoch wie ihr Text (Thunderbird lässt sie den Rest füllen),
-  // leer ganz weg – die Kopfkarte endet dann mit dem Titel
+  // leer ganz weg – die Kopfkarte endet dann mit dem Titel (ein Bild ohne Text ist nicht leer)
   const sizeNote = () => {
     const body = frame.contentDocument?.body;
-    const text = body?.textContent.trim();
-    doc.documentElement.toggleAttribute("mc-task-note", !!text);
-    if (text) {
+    const filled = !!(body?.textContent.trim() || body?.querySelector("img"));
+    doc.documentElement.toggleAttribute("mc-task-note", filled);
+    if (filled) {
       // (Höhe samt Innenabstand der Karte unten)
       const st = win.getComputedStyle(frame);
       const pad = st.boxSizing == "border-box" ? parseFloat(st.paddingTop) + parseFloat(st.paddingBottom) : 0;
@@ -1825,16 +2272,13 @@ function hookTaskInfo(win, restorers, solo = null) {
         if (parent && parent != item) {
           const scope = askOccurrence(item, "delete");
           if (scope == "occurrence") {
-            const next = parent.clone();
-            next.recurrenceInfo.removeOccurrenceAt(item.recurrenceId);
-            await win.doTransaction("modify", next, next.calendar, parent, null);
-            solo.close();
+            await deleteTaskQueued(win, [item], false) ? solo.close() : reshow();
           } else if (scope == "series") {
-            await win.doTransaction("delete", parent, parent.calendar, null, null);
+            await deleteTaskQueued(win, [item], true);
           }
           return;
         }
-        await win.doTransaction("delete", item, item.calendar, null, null);
+        await deleteTaskQueued(win, [item], true);
       } catch (e) {
         log("task delete error", e);
       }
@@ -1931,6 +2375,11 @@ function hookTaskInfo(win, restorers, solo = null) {
   const refresh = () => {
     try {
       render();
+      const again = resume;
+      resume = null;
+      again?.();
+      showImages();
+      showDraft();
       win.requestAnimationFrame(() => {
         sizeNote();
         place();
@@ -1946,10 +2395,12 @@ function hookTaskInfo(win, restorers, solo = null) {
       // nachholen; bei einer anderen Aufgabe zuerst die Eingabe für die alte speichern
       const open = editOpen();
       if (open && open.hashId && tree.currentTask?.hashId == open.hashId) {
-        pending = true;
-        return undefined;
-      }
-      if (open) {
+        if (editBusy()) {
+          pending = true;
+          return undefined;
+        }
+        suspendIdle();
+      } else if (open) {
         try {
           open.flush();
         } catch (e) {
@@ -1966,14 +2417,17 @@ function hookTaskInfo(win, restorers, solo = null) {
   frame.addEventListener("load", sizeNote, true);
   frame.addEventListener("load", hookNote, true);
   hookNote();
+  showImages();
   render();
   // eigenes Fenster: Abgleich bei offener Eingabe aufschieben (true), nachgeholt über reshow
   if (solo) {
     solo.defer = () => {
-      if (editOpen()) {
+      if (editBusy()) {
         pending = true;
         return true;
       }
+      suspendIdle(); // (der Aufrufer zeichnet gleich neu)
+      pending = false;
       return false;
     };
     // Tippen und gleich schließen (⌘W, roter Knopf): offene Eingabe noch speichern – der
@@ -1991,7 +2445,14 @@ function hookTaskInfo(win, restorers, solo = null) {
     if (!solo) {
       view.onSelect = orig;
     }
-    // (Update ohne Neustart mitten im Tippen: kein hängender Zustand)
+    // Abschalten oder Update ohne Neustart mitten im Tippen: offene Eingabe noch speichern, solange ihr Feld
+    // steht (ohne Rückfrage wie beim Schließen des Aufgabenfensters), danach kein hängender Zustand
+    closing = true;
+    try {
+      editOpen()?.flush();
+    } catch (e) {
+      log("task info flush error", e);
+    }
     editing = null;
     pending = false;
     titleCell?.removeEventListener("click", onTitle);
@@ -2002,6 +2463,8 @@ function hookTaskInfo(win, restorers, solo = null) {
       delete win.__mcEditTaskTitle;
     }
     frame.removeEventListener("load", hookNote, true);
+    NOTE_VIEWS.delete(onDraftFailed);
+    noteDoc()?.removeEventListener("load", onNoteImage, true);
     noteDoc()?.removeEventListener("click", onNoteClick);
     noteDoc()?.removeEventListener("keydown", onNoteKey, true);
     noteBar.remove();
@@ -2283,16 +2746,7 @@ async function openTaskWindow(main, item) {
       if (body && frame.contentDocument.designMode != "on") {
         // (mit Formatierung wie in Thunderbirds Detailspalte; Links öffnen im Browser)
         const frag = cal.view.textToHtmlDocumentFragment(task.descriptionText || "", frame.contentDocument, task.descriptionHTML);
-        for (const a of frag.querySelectorAll("a")) {
-          a.addEventListener("click", event => {
-            event.preventDefault();
-            if (event.isTrusted && frame.contentDocument.designMode != "on") {
-              try {
-                openTaskLink(a.getAttribute("href"));
-              } catch {} // Kandidat fürs Protokoll: Klick ohne Wirkung, der Nutzer merkt es
-            }
-          });
-        }
+        hookNoteLinks(frag, frame.contentDocument);
         body.replaceChildren(frag);
         const cw = frame.contentWindow;
         if (cw && cw.__mcDesc != taskCss) {

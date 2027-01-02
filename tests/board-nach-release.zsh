@@ -73,6 +73,10 @@
 # je Eintrag, unverändertem Text und unveränderter Lage nur einmal (Zeile „director <id> <Schlüssel>“ in
 # ~/halo-nacht/aufraeumen-gefragt.txt; Schlüssel aus Text ohne die Notizen der Abläufe nach dem Release, Grund und Hash der
 # Stand-Datei, ohne Datum, gleich wie im Aufräumen; director 27.12.2026 Punkt 4 und Nachbesserung 3).
+# Selbstkontrolle (Fable-Plan 2.1.2027, Ä4): vor der Summenzeile „Einträge mit Arbeit in vX: n · geschlossen: a · offen mit
+# Grund: b (je Grund eine Zahl) · offen ohne gültigen Grund: c“ und die Kennungen zu c, beim echten Lauf auch in
+# ~/halo-aufgaben/board-nach-release-kontrolle.md (neben der Stand-Datei, je Release ersetzt; HALO_BNR_KONTROLLE). Gezählt
+# werden alle offenen Einträge mit Commit in einem Release bis vX. Gültig sind nur die Gründe aus kontrolle(); Ziel c = 0.
 # Board nicht lesbar: nichts schließen, Meldung an neon (an_neon), Exitcode 1. Idempotent: geschlossene Einträge sind
 # archiviert, Notizen und Zweifel-Zeilen stehen je Version nur einmal da (zweiter Lauf tut nichts).
 # Zum Proben: HALO_REPO (Checkout), HALO_BNR_BOARD (Befehl statt „zsh tests/board.sh“), HALO_BNR_ZWEIFEL (Datei),
@@ -86,6 +90,7 @@ REPO=${HALO_REPO:-${HIER:h}}
 BOARD_CMD=(${=${HALO_BNR_BOARD:-zsh $HIER/board.sh}})
 ZWEIFEL=${HALO_BNR_ZWEIFEL:-$HOME/halo-aufgaben/board-nach-release-zweifel.md}
 STAND=${HALO_BNR_STAND:-$HOME/halo-aufgaben/board-offen.tsv}
+KONTROLLE=${HALO_BNR_KONTROLLE:-${STAND:h}/board-nach-release-kontrolle.md}   # Selbstkontrolle des letzten Release
 ARCHIV=${HALO_ARCHIV:-$HOME/halo-aufgaben/archiv.md}
 FRIST=${BNR_FRIST_TAGE:-3}   # Tage (Maintainer 20.12.2026: „Ja ich bin mit m1, m2 und m3 einverstanden“, M3: 3 statt 7)
 [[ $FRIST == <-> ]] || FRIST=3
@@ -162,7 +167,7 @@ jq -e '.items | type == "array"' $T/board.json >/dev/null 2>&1 || melde "Board n
 # Ausgabe je Eintrag: <Art> \t id \t Hash \t Titel \t Grund bzw. Schritt \t Status \t Seit; Art schliessen|reihe|zweifel|
 # abnahme|pruefung|zurueck|klammer|wartet|okwarten|pausiert
 HEUTE=${HALO_BNR_HEUTE:-$(TZ=Europe/Vienna date +%F)}
-LAGE=$LAGE BER=$T/berichtigt FRIST=$FRIST ZWEIG_TAGE=$ZWEIG_TAGE HEUTE=$HEUTE MAIN=$MAIN STAND=$STAND ARCHIV=$ARCHIV python3 -I - $T/board.json $T/commits $T/patchids $BIS $VERSION $ZWEIFEL $T/betreffe $T/imrelease $T/schl $T/boardlog > $T/plan <<'PY' || melde "Auswertung gescheitert"
+LAGE=$LAGE BER=$T/berichtigt KTL=$T/kontrolle FRIST=$FRIST ZWEIG_TAGE=$ZWEIG_TAGE HEUTE=$HEUTE MAIN=$MAIN STAND=$STAND ARCHIV=$ARCHIV python3 -I - $T/board.json $T/commits $T/patchids $BIS $VERSION $ZWEIFEL $T/betreffe $T/imrelease $T/schl $T/boardlog > $T/plan <<'PY' || melde "Auswertung gescheitert"
 import datetime as dt, hashlib, json, os, re, subprocess, sys
 board, commits_f, patch_f, bis, version, zweifel_f, betreff_f, rel_f, schl_f, boardlog_f = sys.argv[1:11]
 e = os.environ
@@ -320,6 +325,18 @@ BILD = re.compile(r"Abnahme\s+(?:des\s+)?designers?\s+offen", re.I)
 def bild_offen(abs_):   # „Abnahme designer offen“ ohne spätere „abgenommen“ (wie tests/aufraeumen-nach-release.zsh)
     zb = [i for i, a in enumerate(abs_) if BILD.search(a)]
     return bool(zb) and not any(ABG.search(a) for a in abs_[zb[-1] + 1:])
+def abg_letzt(abs_):   # Index der Notiz „abgenommen …“, wenn sie der letzte Vermerk ist, sonst None
+    last = None
+    for i, a in enumerate(abs_):
+        if re.match(r"\s*abgenommen", a, re.I): last = i
+        elif VERMERK.search(a) or ABN.search(a): last = None
+    return last
+def nachb_offen(abs_):   # „Abnahme: Mangel“ oder „Abnahme: Rest“ ohne späteres „abgenommen“ und ohne späteren Commit
+    offen = False
+    for a in abs_:
+        if NACHB.search(a): offen = True
+        elif re.match(r"\s*abgenommen", a, re.I) or re.search(r"committet", a, re.I): offen = False
+    return offen
 stand_alt = {}
 for z in lies(e["STAND"]):
     t = z.split("\t")
@@ -341,9 +358,9 @@ def abnahme_seit(iid, absatz):
             if m: d = tuple(m.group(1).split("-")); break
     try: return dt.date(*map(int, d)) if d else heute
     except ValueError: return heute
-ausgegeben = set()
+ausgegeben = {}   # id → ausgegebene Zeile
 def aus(*f):   # (nie leer: Tab in IFS fasst leere Felder zusammen)
-    ausgegeben.add(f[1])
+    ausgegeben[f[1]] = f
     print("\t".join((str(x).replace("\t", " ").replace("\n", " ") or "-") for x in f))
 # Schlüssel des Textes ohne die Notizen der Abläufe nach dem Release (wie tests/aufraeumen-nach-release.zsh): ein Auftrag an
 # den director je unverändertem Text (director 27.12.2026 Punkt 4, Liste ~/halo-nacht/aufraeumen-gefragt.txt)
@@ -581,6 +598,41 @@ def eintrag(it, st, iid, titel, body):
     da = ("erledigt %s v%s" % (frueher and "bis" or "in", version)) in body
     aus("schliessen", iid, kurz, titel, da and "notiz-da" or frueher and (abgen and "frueher-abg" or "frueher") or "", st, "")
 
+IM_RELEASE = ("bereich", "frueher")
+def zweig_arbeit(akt, c_abs):   # → Zweig mit der neuesten Arbeit, sonst „-“ (Board-Zeile vor Notiz)
+    if akt: return zweig_von(akt[0][0]) if akt[0][1] == "fremd" else "-"
+    if not c_abs: return "-"
+    a, loes = c_abs[-1]
+    fr = [sha for art, sha, _ in loes if art == "fremd" and sha]
+    if fr: return zweig_von(fr[-1])
+    m = None if loes else re.search(r"\bauf (?:Zweig )?([^\s,;()]+/[^\s,;()]+)", a)
+    return m.group(1) if m and zweig_refs(m.group(1)) else "-"
+def kontrolle(it, st, iid, titel, body):
+    """→ (zu|gilt|ohne, Grund, Einzelheit) für Einträge mit Arbeit in einem Release, sonst None"""
+    abs_ = re.split(r"\n\s*\n", body)
+    c_abs = [(a, hashes_in(a)) for a in abs_ if re.search(r"committet", a, re.I)]
+    akt = [x for x in (board_lage(iid) if iid in board_c else []) if not x[3]]
+    z = ausgegeben.get(iid)
+    art, h, text = (z[0], z[2], z[4]) if z else ("", "-", "")
+    if not (any(x[1] in IM_RELEASE for x in akt)
+            or any(l in IM_RELEASE and sha for _, loes in c_abs for l, sha, _ in loes)
+            or any(n in gh for n in re.findall(r"GitHub(?:-[A-Za-z]+)? #([0-9]+)(?![0-9])", titel, re.I))
+            or (art == "zweifel" and h != "-" and aufloesen(h)[0] in IM_RELEASE)): return None
+    if art in ("schliessen", "klammer"): return ("zu", "-", "-")
+    if st == "Pausiert": return ("gilt", "Pausiert", "-")
+    if art == "reihe" or (st == "Wartet auf OK" and reihe(titel)): return ("gilt", "Schritt einer Reihe", "-")
+    zw = zweig_arbeit(akt, c_abs)
+    if zw != "-": return ("gilt", "neuere Arbeit auf Zweig", zw)
+    if (akt and akt[0][2]) or text.startswith("Teil-Fix"): return ("gilt", "teilweise", "-")
+    if nachb_offen(abs_): return ("gilt", "Mangel oder Rest aus der Abnahme", "-")
+    if art == "abnahme" and text.startswith("Abnahme steht aus"): return ("gilt", "Abnahme innerhalb der Frist", "-")
+    if st == "Wartet auf OK":
+        d = [datum(x) for x in re.findall(r"Entscheidung fehlt seit (\d{4}-\d{2}-\d{2})", body)]
+        seit = max([x for x in d if x] or [status_seit(it) or dt.date.min])
+        if (heute - seit).days < 7: return ("gilt", "Frage beim Maintainer unter 7 Tagen", "-")
+        return ("ohne", "-", "Frage beim Maintainer %s" % ("ohne Datum" if seit == dt.date.min else "seit %s" % seit.isoformat()))
+    return ("ohne", "-", text or "Status %s, kein gültiger Grund vermerkt" % (st or "leer"))
+
 if e.get("LAGE"):   # Modus --lage: nur lesen, je offenem Eintrag eine Zeile
     for it in items:
         st = it.get("status") or ""
@@ -598,7 +650,7 @@ if e.get("LAGE"):   # Modus --lage: nur lesen, je offenem Eintrag eine Zeile
         rg = "rueckgabe" if letzter_vermerk(abs_) not in (None, "committet") else "-"
         print("\t".join([iid, st, *z, titel.replace("\t", " ") or "-", rg]))
     sys.exit(0)
-with open(schl_f, "w", encoding="utf-8") as sf, open(e["BER"], "w", encoding="utf-8") as bf:
+with open(schl_f, "w", encoding="utf-8") as sf, open(e["BER"], "w", encoding="utf-8") as bf, open(e["KTL"], "w", encoding="utf-8") as kf:
     for it in items:
         st = it.get("status") or ""
         if st in ("Done", "Fehlgeschlagen"): continue   # (Fehlgeschlagen: eigener Weg, tests/fehlversuch.zsh)
@@ -612,13 +664,15 @@ with open(schl_f, "w", encoding="utf-8") as sf, open(e["BER"], "w", encoding="ut
         # Auffangnetz (director 27.12.2026 Punkt 3): jeder Eintrag „Wartet auf Prüfung“ ohne Zeile geht in den Entscheid
         if st == "Wartet auf Prüfung" and iid not in ausgegeben:
             aus("zweifel", iid, "-", titel, "Wartet auf Prüfung ohne zuordenbaren Ausgang (Auffangnetz)", st, stand_alt.get(iid, heute.isoformat()))
+        k = kontrolle(it, st, iid, titel, body)
+        if k: kf.write("\t".join(" ".join(x.split()) or "-" for x in (iid, *k, titel)) + "\n")
 PY
 
 [[ -n $LAGE ]] && { cat $T/plan; exit 0 }
 # --- Ausführen bzw. zeigen ---
 typeset -i ZU=0 REI=0 ZW=0 ENT=0 OKW=0 PAU=0 FEHL=0 ABL=0 WREL=0 ZWG=0 KLA=0 BERI=0
 typeset -a FEHLTEXT STANDZ
-typeset -A SCHL
+typeset -A SCHL ZUID   # (ZUID: in diesem Lauf geschlossen bzw. im Probelauf zu schließen)
 while IFS=$'\t' read -r i s; do SCHL[$i]=$s; done < $T/schl
 schreibe() {   # board.sh-Aufruf; Fehler zählen (Warteschlange: Warnung, board.sh trägt später nach)
   local err
@@ -662,9 +716,9 @@ while IFS=$'\t' read -r art id hash titel extra st seit; do
     zweig) ZWG+=1; print -r -- "wartet auf Zweig: $id $titel ($hash) – $extra" ;;   # (nie zurück auf Todo, director 27.12.2026 Punkt 1)
     klammer)
       KLA+=1
-      if [[ -n $PROBE ]]; then print -r -- "würde Klammer schließen: $id $titel"
+      if [[ -n $PROBE ]]; then ZUID[$id]=1; print -r -- "würde Klammer schließen: $id $titel"
       else schreibe notiz $id "alle Teile erledigt, automatisch geschlossen (nach Release v$VERSION)" \
-        && schreibe status $id done && print -r -- "Klammer geschlossen: $id $titel"; fi ;;
+        && schreibe status $id done && { ZUID[$id]=1; print -r -- "Klammer geschlossen: $id $titel" }; fi ;;
     reihe)
       REI+=1
       if [[ -n $PROBE ]]; then print -r -- "würde Reihe vermerken (Schritt $extra) und auf Wartet auf OK setzen: $id $titel"
@@ -672,11 +726,11 @@ while IFS=$'\t' read -r art id hash titel extra st seit; do
         && schreibe status $id ok && print -r -- "Reihe vermerkt (Schritt $extra), Wartet auf OK: $id $titel"; fi ;;
     schliessen)
       ZU+=1
-      if [[ -n $PROBE ]]; then print -r -- "würde schließen: $id $titel ($hash)"; continue; fi
+      if [[ -n $PROBE ]]; then ZUID[$id]=1; print -r -- "würde schließen: $id $titel ($hash)"; continue; fi
       if [[ $extra == frueher-abg ]]; then schreibe notiz $id "erledigt bis v$VERSION ($hash, nach Abnahme), automatisch geschlossen" || continue
       elif [[ $extra == frueher ]]; then schreibe notiz $id "erledigt bis v$VERSION ($hash), automatisch geschlossen" || continue
       elif [[ $extra != notiz-da ]]; then schreibe notiz $id "erledigt in v$VERSION ($hash), automatisch geschlossen" || continue; fi
-      schreibe status $id done $hash && { print -r -- "geschlossen: $id $titel ($hash)"; log "v$VERSION geschlossen $id ($hash)" }
+      schreibe status $id done $hash && { ZUID[$id]=1; print -r -- "geschlossen: $id $titel ($hash)"; log "v$VERSION geschlossen $id ($hash)" }
       # Ablauf-Einträge brauchen eine Zeile in ablauf-aenderungen.json (K2i2w, Maintainer 15.12.2026): fehlt sie, Hinweis im Bericht
       if [[ $titel == Ablauf(:| )* ]] && ! grep -qF -- "${hash[1,7]}" ${HALO_BNR_ABLAUF:-$HOME/halo-aufgaben/ablauf-aenderungen.json} 2>/dev/null; then
         ABL+=1; print -r -- "Hinweis: Ablauf-Eintrag $id $titel ($hash) auf Done ohne Zeile in ~/halo-aufgaben/ablauf-aenderungen.json – nachtragen"
@@ -713,6 +767,28 @@ if [[ -z $PROBE ]]; then
   { mkdir -p ${STAND:h} && print -rl -- $STANDZ > $STAND.neu && mv -f $STAND.neu $STAND } 2>/dev/null \
     || { FEHL+=1; FEHLTEXT+=("Stand-Datei $STAND nicht geschrieben") }
 fi
+# Selbstkontrolle: Einträge mit Arbeit in einem Release bis v$VERSION, jeder geschlossen, mit gültigem Grund offen oder ohne
+typeset -i KN=0 KZU=0 KG=0
+typeset -A KGRUND
+typeset -a KOHNE KTEXT
+while IFS=$'\t' read -r id kart kgrund kwas titel; do
+  KN+=1
+  if [[ $kart == zu && -n ${ZUID[$id]} ]]; then KZU+=1
+  elif [[ $kart == gilt ]]; then KG+=1; KGRUND[$kgrund]=$(( ${KGRUND[$kgrund]:-0} + 1 ))
+  else
+    [[ $kart == zu ]] && kwas="Schließen nicht erfolgt"
+    KOHNE+=("- ${id[-5,-1]} – $titel: $kwas")
+  fi
+done < $T/kontrolle
+for k in ${(ok)KGRUND}; do KTEXT+=("$k $KGRUND[$k]"); done
+KZEILE="Einträge mit Arbeit in v$VERSION: $KN · geschlossen: $KZU · offen mit Grund: $KG${KTEXT:+ (${(j:, :)KTEXT})} · **offen ohne gültigen Grund: $#KOHNE**"
+print -r -- "Selbstkontrolle: $KZEILE"
+(( $#KOHNE )) && print -rl -- $KOHNE
+if [[ -z $PROBE ]]; then
+  { mkdir -p ${KONTROLLE:h} && print -rl -- "# Selbstkontrolle nach Release v$VERSION ($DATUM)" "" "$KZEILE" "" $KOHNE > $KONTROLLE.neu && mv -f $KONTROLLE.neu $KONTROLLE } 2>/dev/null \
+    || { FEHL+=1; FEHLTEXT+=("Selbstkontrolle $KONTROLLE nicht geschrieben") }
+fi
+# (letzte Zeile bleibt die Summe: publish.sh übernimmt nur sie in den Release-Status)
 SUMME="Board nach Release v$VERSION ($VON..$BIS): ${PROBE:+Probe, }geschlossen $ZU, Reihen vermerkt $REI, Zweifel $ZW (Entscheid $ENT, Abnahme $(( ZW - ENT ))), Wartet auf OK unberührt $OKW"
 (( PAU )) && SUMME+=", Pausiert unberührt $PAU"
 (( WREL )) && SUMME+=", wartet auf Release $WREL"

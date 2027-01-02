@@ -43,6 +43,40 @@ test("Gmail: einmal ausgeblendet erscheint die Zeile wieder, sobald Mails oder U
   assert.equal(li.hide, false);
 });
 
+const notizOrdner = ({ name = "Notizen", passwort = false } = {}) => {
+  const o = { name, URI: "imap://a@imap.gmail.com/" + name, abrufe: [], server: { authMethod: 3, passwordPromptRequired: passwort } };
+  o.QueryInterface = () => o;
+  o.updateFolderWithListener = (fenster, listener) => o.abrufe.push(listener);
+  return o;
+};
+
+test("Gmail: nie geöffnetes „Notizen“ (0 Mails bekannt) wird einmal je Sitzung geholt, danach baut die Liste neu auf", () => {
+  const { gmailNotesFetch } = lade();
+  const o = notizOrdner(), geholt = new Set();
+  let neu = 0;
+  const p = { offline: false, done: () => neu++ };
+  assert.equal(gmailNotesFetch(o, geholt, p), true);
+  assert.equal(gmailNotesFetch(o, geholt, p), false);
+  assert.equal(o.abrufe.length, 1);
+  assert.equal(neu, 0);
+  o.abrufe[0].OnStopRunningUrl();
+  assert.equal(neu, 1);
+});
+
+test("Gmail: Notizen nicht holen offline, ohne gespeichertes Kennwort oder bei anderem Ordnernamen; später doch", () => {
+  const { gmailNotesFetch } = lade();
+  const geholt = new Set(), done = () => {};
+  const o = notizOrdner();
+  assert.equal(gmailNotesFetch(o, geholt, { offline: true, done }), false);
+  const ohne = notizOrdner({ name: "Notes", passwort: true });
+  assert.equal(gmailNotesFetch(ohne, geholt, { offline: false, done }), false);
+  assert.equal(gmailNotesFetch(notizOrdner({ name: "Starred" }), geholt, { offline: false, done }), false);
+  assert.equal(geholt.size, 0);
+  ohne.server.passwordPromptRequired = false;
+  assert.equal(gmailNotesFetch(ohne, geholt, { offline: false, done }), true);
+  assert.equal(gmailNotesFetch(o, geholt, { offline: false, done }), true);
+});
+
 // Zeilen-Attrappe für die Tastenwahl: zu = eingeklappt oder ausgeblendet an der Zeile selbst oder darüber
 const zeile = (name, { zu = false, gewaehlt = false, aufgeloest = false } = {}) => ({
   name,

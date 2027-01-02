@@ -275,3 +275,22 @@ test("Kontostatus: Ende eines Abrufs geglückt nur mit Erfolgscode", () => {
   assert.equal(kontoAbrufGeglueckt(null), false);
   assert.equal(kontoAbrufGeglueckt(undefined), false);
 });
+
+test("Kontostatus: ein früher begonnener Abruf löscht keinen später aufgetretenen Fehler, der nächste schon", () => {
+  const { KontoStatus } = mitVorlagen();
+  const enden = [];
+  KontoStatus.nachAbruf = (url, fn) => enden.push(fn); // (Ende der Abrufe von Hand auslösen)
+  KontoStatus.verbindungsVersuch("server1", {}); // Abruf A beginnt (erste Verbindung)
+  KontoStatus.setzeFehler("server1", "anmeldung", { text: "x" }); // zweite Verbindung: Anmeldung scheitert
+  enden[0](0); // A endet gut
+  assert.equal(KontoStatus.zustand("server1", "imap")?.art, "anmeldung");
+  KontoStatus.verbindungsVersuch("server1", {}); // nächster Abruf
+  enden[1](0);
+  assert.equal(KontoStatus.zustand("server1", "imap"), null);
+  // älterer Fehler weg, jüngerer bleibt
+  KontoStatus.setzeFehler("server1", "verbindung", { text: "alt" });
+  KontoStatus.verbindungsVersuch("server1", {});
+  KontoStatus.setzeFehler("server1", "anmeldung", { text: "neu" });
+  enden[2](0);
+  assert.deepEqual([...KontoStatus.fehler.get("server1").keys()], ["anmeldung"]);
+});

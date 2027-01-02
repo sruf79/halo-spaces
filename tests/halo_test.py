@@ -45538,6 +45538,80 @@ x
         return res == {"anhang": ["https://example.org/plan.pdf"], "notiz": ["https://example.org/notiz"]}, f"{res}"
     check("Aufgaben: Klick auf einen Link-Anhang und auf einen Link in der Beschreibung öffnet die Adresse im Browser", task_links, results)
 
+    def task_note_image_only():
+        # Notiz, die nur aus einem Bild besteht: speichern, Aufgaben schließen und neu öffnen – das Bild ist gespeichert und
+        # zu sehen; auch nach Bearbeiten ohne Änderung bleibt es
+        auf = r"""
+          await groesse(1500, 900, 400);
+          tm.openTab("tasks", {}); await bis(() => d.getElementById("calendar-task-tree"), "Aufgabenliste", 6000); await ruhig(800);
+          w.taskViewUpdate?.("all"); await ruhig(600);
+          const tree = d.getElementById("calendar-task-tree");
+          const frame = () => d.getElementById("calendar-task-details-description");
+          const select = async title => {
+            await bis(() => (tree.mTaskArray || []).some(x => x.title == title), title + " in der Liste", 6000);
+            tree.view.selection.select(tree.mTaskArray.findIndex(x => x.title == title));
+            await bis(() => d.getElementById("calendar-task-details-title")?.textContent.includes(title), "Details " + title, 6000);
+            await ruhig(500);
+          };
+          // das Bild in der gezeigten Notiz, geladen und mit Fläche
+          const bild = () => until(() => { const i = frame().contentDocument?.body?.querySelector("img");
+            return i?.complete && i.naturalWidth && i.getBoundingClientRect().width > 0 && i.getBoundingClientRect().height > 0 && i; }, 5000);
+          const shown = async () => { const i = await bild(); return i ? [i.getAttribute("src").slice(0, 22), i.naturalWidth, i.naturalHeight] : null; };
+          const edit = async () => { const f = frame(), nd = f.contentDocument, nwin = f.contentWindow;
+            nd.body.dispatchEvent(new nwin.MouseEvent("click", { bubbles: true }));
+            await bis(() => nd.designMode == "on", "Notiz bearbeitbar", 3000); nwin.focus(); return [nd, nwin]; };
+          const leave = async nwin => { nwin.dispatchEvent(new nwin.FocusEvent("blur"));
+            await until(() => frame().contentDocument.designMode != "on", 3000); await ruhig(600); };
+          const stored = async () => { const x = (await items("Halo Nurbild"))[0];
+            return { img: /<img\b[^>]*src="data:image\/png/i.test(x?.descriptionHTML || ""), text: /Vorher/.test((x?.descriptionHTML || "") + (x?.descriptionText || "")) }; };
+        """
+        schliessen = r"""
+          const i = tm.tabInfo.findIndex(t => t.mode.name == "tasks"); if (i > 0) tm.closeTab(i); await ruhig(600);
+        """
+        try:
+            res = m.js(CAL_CHECK_JS + auf + r"""
+              const { CalTodo } = ChromeUtils.importESModule("resource:///modules/CalTodo.sys.mjs");
+              const c = testCalendar();
+              for (const [title, note] of [["Halo Nurbild", "Vorher"], ["Halo Nurbild Daneben", "Andere"]]) {
+                const t = new CalTodo(); t.title = title; t.calendar = c; t.descriptionText = note; await c.addItem(t);
+              }
+              await select("Halo Nurbild");
+              await bis(() => frame().contentDocument?.body?.textContent.includes("Vorher"), "Notiz", 3000);
+              const cv = d.createElementNS("http://www.w3.org/1999/xhtml", "canvas"); cv.width = 40; cv.height = 30;
+              const g = cv.getContext("2d"); g.fillStyle = "rgb(200, 30, 30)"; g.fillRect(0, 0, 40, 30);
+              const [nd, nwin] = await edit();
+              nd.execCommand("selectAll", false, null); nd.execCommand("insertImage", false, cv.toDataURL("image/png"));
+              const out = { typed: [nd.body.textContent.trim(), nd.body.querySelectorAll("img").length] };
+              await leave(nwin);
+              for (let t = 0; t < 60 && !(await stored()).img; t++) await wait(100);
+              out.saved = await stored();
+              await select("Halo Nurbild Daneben");
+              out.other = !frame().contentDocument.body.querySelector("img");
+              await select("Halo Nurbild");
+              out.again = await shown();
+            """ + schliessen + "return out;")
+            res2 = m.js(CAL_CHECK_JS + auf + r"""
+              await select("Halo Nurbild");
+              const out = { reopened: await shown() };
+              const [nd, nwin] = await edit();
+              out.editImg = nd.body.querySelectorAll("img").length;
+              await leave(nwin); await wait(1000);
+              out.kept = await stored();
+              await select("Halo Nurbild Daneben"); await select("Halo Nurbild");
+              out.last = await shown();
+            """ + "return out;")
+        finally:
+            m.js(CAL_CHECK_JS + r"""
+              const c = testCalendar();
+              for (const x of [...await items("Halo Nurbild"), ...await items("Halo Nurbild Daneben")]) { try { await c.deleteItem(x); } catch {} }
+            """ + schliessen + "return true;")
+        bild = ["data:image/png;base64,", 40, 30]
+        nur = {"img": True, "text": False}
+        ok = (res.get("typed") == ["", 1] and res.get("saved") == nur and res.get("other") and res.get("again") == bild
+              and res2.get("reopened") == bild and res2.get("editImg") == 1 and res2.get("kept") == nur and res2.get("last") == bild)
+        return ok, f"{res} {res2}"
+    check("Aufgaben: Notiz nur mit Bild speichern und neu öffnen – das Bild ist da, auch nach erneutem Bearbeiten", task_note_image_only, results)
+
     def task_detail_fields():
         # Aufgaben (neue Detailansicht 5d/5d): die Detailspalte kann, was der alte Bearbeiten-Dialog konnte – All Day als
         # Schalter, Status mit Datum („Completed On“), Beschreibung mit Formatierung (Leiste unter der Notiz, als HTML

@@ -28094,6 +28094,153 @@ def server_checks(m, results):
             return ok, f"{res}"
         check("Testkonto: Erinnern – Mail in „Remind Me“, kommt zur Zeit ungelesen zurück", remind_me, results)
 
+        # Gemeinsames für die Erinnern-Prüfungen unten: Mails eines Ordners laut Server (ohne als gelöscht markierte)
+        def klapp_server(prefix):
+            with servers.imap.lock:
+                return {n: sorted(i.decode() for msg in b.messages if "\\Deleted" not in msg.flags
+                                  for i in re.findall(rb"Message-ID: <(" + prefix.encode() + rb"[^@>]*)@", msg.header()))
+                        for n, b in servers.imap.boxes.items() if n in ("INBOX", "Sent", "Archive", "Remind Me")}
+
+        def klapp_weg(prefix):
+            with servers.imap.lock:
+                for b in servers.imap.boxes.values():
+                    b.messages[:] = [msg for msg in b.messages if prefix.encode() not in msg.header()]
+
+        REMIND_JS = r"""
+          const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");
+          const { ExtensionParent } = ChromeUtils.importESModule("resource://gre/modules/ExtensionParent.sys.mjs");
+          const R = Cu.evalInSandbox("Remind", ExtensionParent.GlobalManager.getExtension("%s").experimentAPIManager.global);
+          const root = MailServices.accounts.getAccount("%s").incomingServer.rootFolder;
+          const a3 = await toMail();
+          const inbox = await until(() => root.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox), 10000);
+          a3.displayFolder(inbox.URI);
+          await bis(() => root.containsChildNamed("Sent") && root.containsChildNamed("Archive"), "Ordner des Testkontos", 15000);
+          const sent = root.getChildNamed("Sent"), archive = root.getChildNamed("Archive");
+          const id = n => n + "@example.invalid";
+          const there = (f, n) => { try { const h = f.msgDatabase.getMsgHdrForMessageID(id(n)); return h && !(h.flags & Ci.nsMsgMessageFlags.IMAPDeleted) ? h : null; } catch { return null; } };
+          const holen = (f, ...n) => bis(() => { try { f.updateFolder(a3.msgWindow); } catch {} return n.every(x => there(f, x)); }, `Mails in ${f.name}`, 20000);
+          const remindBox = () => bis(() => root.containsChildNamed("Remind Me") && root.getChildNamed("Remind Me"), "Ordner Remind Me", 10000);
+          const entries = prefix => R.list().filter(e => e.id.startsWith(prefix))
+            .map(e => ({ id: e.id.split("@")[0], back: e.back.split("/").pop(), at: e.at }));
+          const forget = prefix => R.save(R.list().filter(e => !e.id.startsWith(prefix)));
+""" % (ADDON_ID, key)
+
+        def remind_collapsed():
+            # „Remind Me“ auf eine zugeklappte Unterhaltung in einer Liste über Posteingang und Gesendet (eine Antwort liegt
+            # in beiden): es wandern genau die Mails der gewählten Unterhaltung, jede einmal; die ausgeblendete Kopie und die
+            # nicht gewählte Mail bleiben liegen
+            def mail(box, mid, subject, ref=None, day=1):
+                refs = f"In-Reply-To: <{ref}@example.invalid>\nReferences: <{ref}@example.invalid>\n" if ref else ""
+                servers.imap.add(box, f"From: Ben <ben@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: {subject}\n"
+                                 f"Date: Mon, 0{day} Nov 2026 09:00:00 +0100\nMessage-ID: <{mid}@example.invalid>\n{refs}\nText.\n", flags=["\\Seen"])
+            mail("INBOX", "halo-klapp-a", "Haloklapp Faden", day=2)
+            mail("INBOX", "halo-klapp-b", "Re: Haloklapp Faden", ref="halo-klapp-a", day=3)
+            mail("Sent", "halo-klapp-b", "Re: Haloklapp Faden", ref="halo-klapp-a", day=3)
+            mail("INBOX", "halo-klapp-c", "Haloklapp Andere", day=4)
+            try:
+                res = m.js(REMIND_JS + r"""
+                  const { VirtualFolderHelper } = ChromeUtils.importESModule("resource:///modules/VirtualFolderWrapper.sys.mjs");
+                  try { MailServices.accounts.localFoldersServer; } catch { MailServices.accounts.createLocalMailAccount(); await ruhig(500); }
+                  const local = MailServices.accounts.localFoldersServer.rootFolder;
+                  await holen(inbox, "halo-klapp-a", "halo-klapp-b", "halo-klapp-c");
+                  a3.displayFolder(sent.URI); await holen(sent, "halo-klapp-b");
+                  const vf = VirtualFolderHelper.createNewVirtualFolder("HaloklappSuche", local, [inbox, sent], "AND (subject,contains,Haloklapp)", false).virtualFolder;
+                  const out = {};
+                  const listview = Services.prefs.getIntPref("mail.threadpane.listview", 0);
+                  try {
+                    Services.prefs.setIntPref("mail.threadpane.listview", 0);
+                    await ruhig(500); a3.displayFolder(vf.URI);
+                    await bis(() => a3.gFolder?.URI == vf.URI && a3.gDBView?.rowCount >= 2 && !a3.gViewWrapper.searching, "Suchordner", 10000);
+                    a3.gViewWrapper.showThreaded = true; await ruhig(800);
+                    const view = () => a3.gDBView, tree = a3.threadTree;
+                    a3.commandController.doCommand("cmd_collapseAllThreads"); await ruhig(800);
+                    const top = () => [...Array(view().rowCount).keys()].find(k => /Haloklapp Faden/.test(view().getMsgHdrAt(k).mime2DecodedSubject) && view().isContainer(k));
+                    await bis(() => view().rowCount == 2 && top() !== undefined, "zwei zugeklappte Zeilen", 8000);
+                    // aufgeklappt: welche Kopie blendet halo aus?
+                    view().toggleOpenState(top()); await ruhig(800);
+                    const dup = await until(() => a3.document.querySelector('#threadTree tr[is="thread-card"][data-mc-dup]'), 5000);
+                    const hidden = dup && view().getMsgHdrAt(dup._index);
+                    out.hidden = hidden ? [hidden.messageId.split("@")[0], hidden.folder.name] : null;
+                    view().toggleOpenState(top()); await ruhig(600);
+                    tree.selectedIndex = top(); tree.focus(); await ruhig(800);
+                    out.selected = [view().selection.count, view().numSelected, view().isContainerOpen(top())];
+                    const popup = a3.document.getElementById("mailContext");
+                    popup.dispatchEvent(new a3.Event("popupshowing"));
+                    const menu = a3.document.getElementById("mcRemindMenu");
+                    out.menu = !!menu && !menu.hidden;
+                    menu.menupopup.dispatchEvent(new a3.Event("popupshowing"));
+                    menu.menupopup.querySelector("menuitem").doCommand();
+                    const box = await remindBox();
+                    await bis(() => entries("halo-klapp").length >= 2 && !R.moving.size, "Erinnerungen angelegt", 20000);
+                    await holen(box, "halo-klapp-a", "halo-klapp-b");
+                    await ruhig(1000);
+                    out.entries = entries("halo-klapp").map(e => [e.id, e.back, e.at > Date.now() + 600000]).sort();
+                  } finally {
+                    forget("halo-klapp");
+                    Services.prefs.setIntPref("mail.threadpane.listview", listview);
+                    a3.displayFolder(inbox.URI); await ruhig(500);
+                    try { local.propagateDelete(vf, true); } catch {}
+                  }
+                  return out;""")
+                server = klapp_server("halo-klapp")
+            finally:
+                klapp_weg("halo-klapp")
+            hidden = res.get("hidden") or [None, None]
+            want = {"INBOX": ["halo-klapp-c"], "Sent": [], "Archive": [], "Remind Me": ["halo-klapp-a", "halo-klapp-b"]}
+            if hidden[1] in ("INBOX", "Sent"):
+                want[hidden[1]] = sorted(want[hidden[1]] + ["halo-klapp-b"])
+            back_b = "Sent" if hidden[1] == "INBOX" else "INBOX"
+            ok = (hidden[0] == "halo-klapp-b" and res.get("selected") == [1, 3, False] and res.get("menu") and server == want
+                  and res.get("entries") == [["halo-klapp-a", "INBOX", True], ["halo-klapp-b", back_b, True]])
+            return ok, f"{res} Server {server}"
+        check("Testkonto: Erinnern auf zugeklappter Unterhaltung über Posteingang und Gesendet – es wandern genau die gewählten Mails, die ausgeblendete Kopie bleibt liegen", remind_collapsed, results)
+
+        def remind_again_from_archive():
+            # Von Hand aus „Remind Me“ ins Archiv gelegt und von dort neu erinnert: nur die neue Zeit und das Archiv gelten
+            servers.imap.add("INBOX", "From: Clara <clara@example.invalid>\nTo: Halo Test <halo@example.invalid>\nSubject: Haloneu erinnern\n"
+                             "Date: Thu, 05 Nov 2026 09:00:00 +0100\nMessage-ID: <halo-neu-a@example.invalid>\n\nText.\n")
+            try:
+                res = m.js(REMIND_JS + r"""
+                  const out = {};
+                  try {
+                    await holen(inbox, "halo-neu-a");
+                    await R.remind([there(inbox, "halo-neu-a")], new Date(Date.now() + 3600000));
+                    const box = await remindBox();
+                    await bis(() => !R.moving.size, "Verschieben fertig", 20000);
+                    await holen(box, "halo-neu-a");
+                    MailServices.copy.copyMessages(box, [there(box, "halo-neu-a")], archive, true, null, a3.msgWindow, false);
+                    await holen(archive, "halo-neu-a");
+                    await bis(() => { try { box.updateFolder(a3.msgWindow); } catch {} return !there(box, "halo-neu-a"); }, "Remind Me leer", 20000);
+                  } catch (e) {
+                    forget("halo-neu");
+                    throw e;
+                  }
+                  return out;""")
+                # zweiter Aufruf: ein Skript darf nur 30 s laufen
+                res = m.js(REMIND_JS + r"""
+                  const out = {};
+                  try {
+                    await holen(archive, "halo-neu-a");
+                    const due = Date.now() + 2000;
+                    await R.remind([there(archive, "halo-neu-a")], new Date(due));
+                    await bis(() => !R.moving.size, "zweites Verschieben fertig", 20000);
+                    out.again = entries("halo-neu").map(e => [e.id, e.back, e.at == due]);
+                    await wait(Math.max(0, due + 500 - Date.now()));
+                    await R.check();
+                    await holen(archive, "halo-neu-a");
+                    out.left = entries("halo-neu").length;
+                  } finally {
+                    forget("halo-neu");
+                  }
+                  return out;""")
+                server = klapp_server("halo-neu")
+            finally:
+                klapp_weg("halo-neu")
+            ok = (res.get("again") == [["halo-neu-a", "Archive", True]] and res.get("left") == 0
+                  and server == {"INBOX": [], "Sent": [], "Archive": ["halo-neu-a"], "Remind Me": []})
+            return ok, f"{res} Server {server}"
+        check("Testkonto: Erinnern – von Hand aus „Remind Me“ ins Archiv gelegt und neu erinnert, kommt zur neuen Zeit ins Archiv zurück", remind_again_from_archive, results)
+
         def follow_up():
             # Nachfassen: eigene Mail von vor 5 Tagen ohne Antwort → Hinweis über dem Posteingang mit „Follow Up“; ✕ blendet aus
             five = time.strftime("%a, %d %b %Y 09:00:00 +0000", time.gmtime(time.time() - 5 * 86400))

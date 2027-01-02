@@ -67,6 +67,9 @@
 #     aufgegangen oder weg ist und der Eintrag einen Commit auf main hat. Geschrieben über board.sh text, bewertet wird der
 #     berichtigte Text. Neuester Commit mit Board-Zeile nur auf einem Zweig oder „teilweise“: nie schließen, auch wenn ein
 #     älterer im Release steckt
+#   - letzter Vermerk „abgenommen“ (Notiz beginnt damit; Maintainer 2.1.2027, ENTSCHEIDUNGEN.md, Ä1): ältere „offen“, „noch
+#     nicht“, „Rest“ halten nicht mehr auf, nur was danach vermerkt ist; alle anderen Sperren bleiben (neuere Arbeit, „teilweise“,
+#     Zeile „Offen:“/„Rest:“, „Abnahme designer offen“, Ursache nicht belegt, Reihe)
 #   - nie angefasst: Wartet auf OK, Pausiert (Status nie, nur gezählt), Fehlgeschlagen (eigener Weg, tests/fehlversuch.zsh)
 # Stand-Datei ~/halo-aufgaben/board-offen.tsv (HALO_BNR_STAND), bei jedem echten Lauf neu: „<id>\t<abnahme|entscheid>\t<seit>\t
 # <Grund>\t<Hash>\t<Titel>“ (seit aus der alten Datei, sonst heute). Zeilen älter als die Frist: AUFTRAG an den director,
@@ -451,6 +454,7 @@ def eintrag(it, st, iid, titel, body):
     abs_ = [a for a in re.split(r"\n\s*\n", body)]
     za = [i for i, a in enumerate(abs_) if ABN.search(a)]
     abgen = bool(za) and any(ABG.search(a) for a in abs_[za[-1] + 1:])   # abgenommen nach dem letzten „zur Abnahme“
+    abg = abg_letzt(abs_)              # letzter Vermerk „abgenommen“ (Maintainer 2.1.2027): Rest zählt nur danach
     kurzid = iid[-5:]
     zw_seit = stand_alt.get(iid, heute.isoformat())
     def zweifel(h, grund): aus("zweifel", iid, h, titel, grund, st, zw_seit)
@@ -554,7 +558,7 @@ def eintrag(it, st, iid, titel, body):
             zweifel(kurz, "Todo, aber Commit %s mit Board-Zeile seit einem früheren Release enthalten: wieder geöffnet?" % b_aktiv[0][0][:7]); return
     # Board-Zeile: Sperren wie im Aufräumen („Offen:“/„Rest:“, „ · wartet auf …“, „Abnahme designer offen“ ohne spätere
     # „abgenommen“), letzter Vermerk „Rest:“; Todo bleibt dann still (der Bau nimmt ihn), sonst Entscheid
-    if b_treffer and (SPERRE.search(body) or bild_offen(abs_) or letzter_vermerk(abs_) in ("rest:", "abnahme: rest")):
+    if b_treffer and (SPERRE.search(body) or bild_offen(abs_) or (abg is None and letzter_vermerk(abs_) in ("rest:", "abnahme: rest"))):
         if st != "Todo": zweifel(kurz, "Commit mit Board-Zeile im Release, aber Sperre im Text (Offen/Rest, wartet auf oder Abnahme designer offen)")
         return
     # Design-Einträge: „zur Abnahme“ ohne spätere „abgenommen“ → Wartet auf Prüfung (Abnahme je Lauf), Frist BNR_FRIST_TAGE
@@ -581,7 +585,7 @@ def eintrag(it, st, iid, titel, body):
     elif UNBELEGT.search(titel) or any(UNBELEGT.search(a) for a in abs_): grund = "Ursache nicht belegt (bleibt offen, nur durch Wiederholung grün oder Ursache nur vermutet)"
     elif st not in ("In Progress", "Wartet auf Prüfung") and not (b_treffer and st == "Todo"): grund = "Status %s trotz Commit im Release" % (st or "leer")   # (Wartet auf Prüfung seit 20.12.2026: gebaut, schließt wie In Progress)
     # (Treffer nur über die Board-Zeile, kein „committet“-Absatz: Rest in allen Absätzen, director 27.12.2026, Nachbesserung 2)
-    elif any(REST.search(a) for a in abs_[0 if b_treffer and not commit_abs else j:] if not re.match(r"\s*abgenommen", a, re.I)): grund = "offener Rest oder offene Frage in der Notiz"
+    elif any(REST.search(a) for a in abs_[abg + 1 if abg is not None else 0 if b_treffer and not commit_abs else j:]): grund = "offener Rest oder offene Frage in der Notiz"
     else:
         for i, loes in commit_abs:
             if i <= j: continue

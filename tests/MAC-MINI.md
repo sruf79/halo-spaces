@@ -1180,7 +1180,7 @@ die `halo_test.py` nicht sieht.
 
 - Wartet, bis neon frei ist: Nachtlauf, Wochen- und Doku-Prüfung, CI,
   Testläufe, VM, andere Sitzungen in einer Runde (`belegt()` aus
-  `lauf-hilfen.zsh`). Spätester Start 23:30, sonst ausgelassen (Meldung aufs
+  `lauf-hilfen.zsh`). Spätester Start 10:30, sonst ausgelassen (Meldung aufs
   iPhone).
 - Ist ein Rundgang oder eine Bestandsaufnahme mit eigenem Board-Eintrag fertig
   (Bilder und Liste liegen vor), setzt neon den Eintrag auf „Wartet auf OK“

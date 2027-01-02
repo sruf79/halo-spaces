@@ -233,7 +233,9 @@ function showTasksNotSaved(win, tasks) {
     try {
       const w = win.specialTabs ? win : Services.wm.getMostRecentWindow("mail:3pane");
       if (w) {
-        showSaveFailed(w, group.length == 1 ? group[0].title || "" : trn("{n} task", "{n} tasks", group.length), calendar);
+        // Anführungszeichen stehen nur um einen Titel, nie um eine Anzahl
+        group.length == 1 ? showSaveFailed(w, group[0].title || "", calendar)
+          : showSaveFailed(w, "", calendar, null, tr("{n} tasks couldn’t be saved to “{calendar}”.", { n: group.length, calendar: calendar.name }));
       }
     } catch (e) {
       log("task save notice error", String(e).slice(0, 160));

@@ -434,6 +434,49 @@ const AccessCues = {
     this.updateSheet();
   },
 };
+// Linux: Standardgröße des Systems. Thunderbird liest sie an der Wurzel des ersten Fensters; je nachdem, ob das Design
+// dort schon galt (11 px, userChrome.css), stünde einmal dessen Größe und einmal die des Systems darin, und dieselbe
+// gewählte Größe ergäbe zwei Faktoren. Darum einmal an einem Hilfselement mit der Systemschrift messen und berichtigen
+let linuxFontPx = 0;
+function linuxFontSize(UIFontSize) {
+  const doc = UIFontSize.osValue && !linuxFontPx ? Services.wm.getMostRecentWindow("mail:3pane")?.document : null;
+  if (doc?.documentElement) {
+    const probe = doc.createElementNS("http://www.w3.org/1999/xhtml", "span");
+    probe.style.font = "message-box";
+    probe.style.display = "none";
+    doc.documentElement.append(probe);
+    linuxFontPx = Math.round(parseFloat(doc.defaultView.getComputedStyle(probe).fontSize)) || 0;
+    probe.remove();
+  }
+  if (linuxFontPx && UIFontSize.osValue && UIFontSize.osValue != linuxFontPx) {
+    UIFontSize.osValue = linuxFontPx;
+  }
+  return UIFontSize.osValue;
+}
+
+// … und die Größe, mit der Thunderbirds densityChange() unmittelbar danach rechnet (0 ohne Schriftgrößen-Modul)
+function linuxListFont() {
+  try {
+    const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
+    linuxFontSize(UIFontSize);
+    return UIFontSize.size;
+  } catch {
+    return 0; // gewollt: dann bleiben Thunderbirds Höhen
+  }
+}
+
+// Zeilenhöhen der Mailliste unter Linux: Thunderbird rechnet mit der Schriftgröße des Systems bzw. der gewählten (size),
+// das Design dort mit 11 px wie am Mac. card: Grundhöhe der Karte für 11 px (der Faktor kommt danach dazu), row: Zeile
+// der Tabelle samt Faktor; die Summanden 1,5 je Kartenzeile und 1,4 stehen in Thunderbirds densityChange()
+function linuxRowHeights({ card, row, rowCount, size, scale }) {
+  const cardText = px => Math.round(1.5 * rowCount * px);
+  const rowText = px => Math.ceil(1.4 * px);
+  return {
+    card: card - cardText(size) + cardText(11),
+    row: Math.max(18, row - rowText(size) + rowText(11 * scale)),
+  };
+}
+
 // Faktor aus Thunderbirds Schriftgröße (≡ → Schriftgröße): gewählte durch
 // Standardgröße des Systems, 1 bei Standardgröße. Die Einstellung direkt
 // lesen: Thunderbirds eigener Beobachter kann nach unserem laufen
@@ -441,7 +484,7 @@ function fontScale() {
   try {
     const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
     const pref = Services.prefs.getIntPref("mail.uifontsize", 0);
-    const os = UIFontSize.osValue;
+    const os = Services.appinfo.OS == "Linux" ? linuxFontSize(UIFontSize) : UIFontSize.osValue;
     if (pref && os) {
       const size = Math.min(Math.max(pref, UIFontSize.MIN_VALUE), UIFontSize.MAX_VALUE);
       return Math.round(size / os * 1000) / 1000;
@@ -2950,13 +2993,26 @@ class CardEnhancer {
           }
           const win = doc.defaultView;
           if (url.startsWith("about:addons") && win && Services.prefs.getBoolPref("extensions.mailcards.bundledTheme", true)) {
-            win.addEventListener("DOMContentLoaded", () => hookAddonMenuOrder(win), { once: true });
+            win.addEventListener("DOMContentLoaded", () => {
+              hookAddonMenuOrder(win);
+              hookAddonList(win);
+            }, { once: true });
           }
           // Beschriftungen ohne Doppelpunkt in Fenstern, Dialogen und Einstellungen
           // (nicht Hauptfenster, Mailansicht, Adressbuch und Verfassen-Fenster)
           if (win && /^(chrome:\/\/(messenger|calendar|messenger-newsblog|openpgp)\/|chrome:\/\/mozapps\/content\/preferences\/changemp\.xhtml|about:(preferences|accountsettings))/.test(url) &&
               !/^chrome:\/\/messenger\/content\/(messenger|messageWindow|messengercompose\/messengercompose)\.xhtml/.test(url)) {
             win.addEventListener("DOMContentLoaded", () => hookFieldColons(win), { once: true });
+          }
+          // Einstellungen › Accounts: Kontoseite mit Kopf, Unterseiten als Zeilen und Knöpfen unten (vor dem ersten Bild)
+          if (win && ACCOUNT_MAIN_PAGE.test(url)) {
+            win.addEventListener("DOMContentLoaded", () => {
+              try {
+                hookAccountPage(win);
+              } catch (e) {
+                log("account page error", e);
+              }
+            }, { once: true });
           }
           // Adressbuch: „Collected Addresses“ gleich beim Aufbau ausblenden (markCollectedEarly)
           if (url.startsWith("about:addressbook") && win) {
@@ -3063,6 +3119,7 @@ class CardEnhancer {
       }
     });
     this.restorers.push(restoreAddonMenuOrder);
+    this.restorers.push(restoreAddonList);
     const onPhotos = () => this.avatars.byEmail.clear(); // neue Fotos beim nächsten Anzeigen nutzen
     MacPhotos.listeners.add(onPhotos);
     const t1 = setTimeout(() => MacPhotos.sync(), 20000);

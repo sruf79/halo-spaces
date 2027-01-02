@@ -148,14 +148,13 @@
   --mt-focus-ring: 0 0 0 3px color-mix(in srgb, var(--mt-accent) 22%, transparent);
   --mt-shadow-popup: 0 8px 28px rgba(0, 0, 0, 0.16), 0 1px 4px rgba(0, 0, 0, 0.08);
   --mt-menu-bg: rgba(246, 246, 248, 0.80);
-  /* Menüs: eine Textspalte; das Häkchen steht davor im Rand (Feld 9 px,
-     1 px Luft zum Text, das Zeichen selbst bleibt in der markierten Zeile),
-     kein leerer Platz für Symbole */
-  --mt-menu-check-size: 9px;
-  --mt-menu-check-gap: 1px;
-  /* Auswahllisten in Einstellungen (Häkchen als Zeichen, Zeilen mit 8 px
-     Innenabstand): schmaleres Feld, damit es in der Zeile bleibt */
-  --mt-menu-check-field: 8px;
+  /* Menüs: Text 15 px vom Menürand. Menüs mit Häkchen und Auswahllisten haben
+     davor eine eigene Spalte (--mt-menu-check-col): Häkchen 9 × 8 px, 14 px
+     vom Menürand, 7,5 px Luft, Text bei 30,5 px. Sonst kein leerer Platz */
+  --mt-menu-check-w: 9px;
+  --mt-menu-check-h: 8px;
+  --mt-menu-check-gap: 7.5px;
+  --mt-menu-check-col: 15.5px;
   /* Hinweiskarte über der Mail (z. B. entfernte Inhalte blockiert): leise
      graue Fläche statt gelber Leiste */
   --mt-hint-bg: rgba(0, 0, 0, 0.045);
@@ -218,13 +217,13 @@
      Kalender, dessen Ansicht daneben Platz braucht); die Erweiterung liest sie
      beim Ziehen an der Trennlinie */
   --mt-sidebar-max-width: 360px;
-  /* Favoriten der Ordnerliste in den Spalten der Konten (hell und dunkel gleich):
-     alle Abschnittstitel an einer Kante (x = 16 in jeder Dichte, wo auch der
-     Punkt der Kontotitel sitzt; wie die Titel der übrigen Seitenleisten,
-     Maintainer 6.12.2026 „variante a find ich gut.“), Zeilen wie die
-     Kontoordner, je Stufe eine Textspalte (16 px Symbol + Abstand) tiefer */
-  --mt-fav-head-start: 4px;
-  --mt-fav-row-start: 16px;
+  /* Ordnerliste der Mail (designer 31.12.2026, Variante C; Maße ab linker
+     Kante der Liste, in jeder Dichte): Punkt/Ring der Titel 30 bis 38 und das
+     Symbolfeld der Zeilen 23 bis 45 haben dieselbe Mitte (34), Titelname und
+     Zeilenname beginnen bei 56; Favoriten je Stufe eine Textspalte (16 px
+     Symbol + Abstand) tiefer. Vor dem Titel hält Thunderbird 12 px frei */
+  --mt-fav-head-start: 18px;
+  --mt-fav-row-start: 0px;
   --mt-fav-level: 33px;
   /* Luft über den Abschnittstiteln (Favourites, Tags, Kontotitel): über dem
      Titel mehr als darunter, der Titel rückt an seine Ordner; Titelzeile und
@@ -271,6 +270,9 @@
   /* Kapselhöhe der Symbolleisten (Mail, Verfassen) und Kreis unter der Maus */
   --mt-cap-h: 38px;
   --mt-cap-dot-d: 32px;
+  /* Tastaturfokus an Knöpfen in Kapseln (WFuWg): Ring innen auf der Fläche unter der Maus */
+  --mt-cap-focus-color: AccentColor;
+  --mt-cap-focus: 2px solid var(--mt-cap-focus-color);
   /* Fenster einer geöffneten Mail (Mac): Mitte von Ampel und Kapseln von oben,
      Anfang der ersten Kapsel (wie --mt-compose-tl-room im Verfassen-Fenster) */
   --mt-msgwin-mid: 26px;
@@ -458,8 +460,43 @@
   :where(button, input, select, textarea, menulist, menupopup, panel, tooltip, menu, menuitem, menucaption, toolbarbutton) {
     font-family: var(--mt-font);
   }
+
+  /* Dialogknöpfe (Schatten-DOM des Dialogs, z. B. „OK“/„Cancel“ der Kalender-Eigenschaften): Thunderbirds
+     Knopfstil setzt dort die Schrift selbst und geht der Regel darüber vor */
+  button[part~="dialog-button"] {
+    font-family: var(--mt-font) !important;
+  }
 }
 /* ==== Ende Schrift Windows/Linux ==== */
+
+/* Grundgröße unter Linux wie am Mac: Thunderbird nimmt als Schrift der Wurzel die des Systems („message-box“), am Mac
+   11 px, unter Linux die Schrift des Desktops mit 13 bis 15 px. Alles ohne eigene Größe im Design (em, rem, ex) wurde
+   dort entsprechend größer, direkt neben den festen Größen. Unterdialoge ([dialogroot]) haben am Mac 13 px. Eine in
+   Thunderbird gewählte Schriftgröße (Inline-Stil an der Wurzel) wirkt über --mt-font-scale auf feste und abgeleitete
+   Größen im selben Verhältnis. Nur Seiten, deren Wurzel die Systemschrift hat: nicht die leere Seite dummy.xhtml
+   (Aufgabenfenster mit eigener Größe), die Auswahlfenster für Datum und Uhrzeit und HTML-Seiten (Gespräche im Chat,
+   Druckvorlagen, eigene Fenster) */
+@media (-moz-platform: linux) {
+  @-moz-document regexp("^(chrome://(?!extensions/|global/content/(date|time|datetime)picker).*\\.xhtml|about:(3pane|message|addressbook|preferences|addons|accountsettings|accountsetup|import|profiling|downloads|support|config))([?#].*)?$") {
+    :root {
+      font-size: calc(11px * var(--mt-font-scale, 1)) !important;
+    }
+
+    :root[dialogroot] {
+      font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+    }
+
+    /* Vorgabe für Bedienelemente ohne eigene Schriftgröße (Vorgabe im Programm: Schrift des Desktops) */
+    :where(button, input, select) {
+      font-size: calc(11px * var(--mt-font-scale, 1));
+    }
+
+    /* Spalte der Uhrzeiten (Thunderbird: 10ex) so breit wie am Mac */
+    .multiday-grid:not(.multiday-grid-rotated) .multiday-timebar {
+      min-inline-size: calc(56px * var(--mt-font-scale, 1)) !important;
+    }
+  }
+}
 
 @media (prefers-color-scheme: dark) {
   :root {
@@ -1120,13 +1157,13 @@ global-search-bar {
     ),
     linear-gradient(to right, var(--mt-area-shadow))
       var(--mc-list-right, -10px) 0 / clamp(0px, calc((var(--mc-list-right, -10px) + 10px) * 100), var(--mt-area-shadow-w)) 100% no-repeat,
+    /* (ab der Kante der Inhalt: der Übergang darunter ist immer 240 px breit und stand beim Ein- und Ausblenden
+       sonst als grauer Streifen neben der schmaleren Seitenleiste; links davon scheint er auf dem
+       Seitenleisten-Grau durch, der Grund darunter braucht darum keinen eigenen Verlauf) */
+    linear-gradient(to right, transparent var(--mc-sidebar-right, 0px), var(--mt-window) var(--mc-sidebar-right, 0px)),
     /* (Grund der Glasröhre: Übergang ab dem Fensterrand, die Zeile beginnt rechts der Bereiche-Leiste) */
     var(--mt-side-verlauf) calc(0px - var(--spaces-total-width)) 0 / clamp(0px, calc(var(--mc-sidebar-right, 0px) * 1000), 240px) 100% no-repeat,
-    linear-gradient(
-      to right,
-      var(--mt-sidebar) var(--mc-sidebar-right, 0px),
-      var(--mt-window) var(--mc-sidebar-right, 0px)
-    ) !important;
+    var(--mt-sidebar) !important;
 }
 
 /* Die Seitenleiste liegt über dem Inhalt: ihr Schatten (--mt-area-shadow) fällt
@@ -1241,6 +1278,8 @@ global-search-bar {
       right top / calc(100% - var(--mc-sidebar-right, 0px)) var(--mt-hairline) no-repeat,
     /* die Linie auf dem letzten Punkt der Seitenleiste wie in Toolbar-Zeile und
        Ordnerliste (lag 1 px weiter rechts, dort beginnt der Schatten) */
+    /* (ab der Kante der Inhalt, wie oben in der Toolbar-Zeile) */
+    linear-gradient(to right, transparent var(--mc-sidebar-right, 0px), var(--mt-window) var(--mc-sidebar-right, 0px)),
     /* (Grund der Glasröhre: Übergang ab dem Fensterrand, die Zeile beginnt rechts der Bereiche-Leiste) */
     var(--mt-side-verlauf) calc(0px - var(--spaces-total-width)) 0 / clamp(0px, calc(var(--mc-sidebar-right, 0px) * 1000), 240px) 100% no-repeat,
     linear-gradient(
@@ -1303,8 +1342,35 @@ body.layout-wide {
   font-size: var(--mt-sidebar-font) !important;
 }
 
-#folderTree li > .container:hover {
-  background: var(--mt-hover) !important;
+/* Beim Überfahren keine Fläche, nur die gewählte Zeile ist grau (Maintainer
+   29.12.2026); bei offenem Kontextmenü zeigt der Rahmen die Zeile */
+#folderTree li.context-menu-target:not(.selected) > .container {
+  outline: 1px solid AccentColor !important;
+  outline-offset: -1px !important;
+}
+
+/* Einzug: eine Stufe weniger als Thunderbird, damit das Symbol bei 23 steht.
+   Das Feld des Aufklapp-Pfeils bleibt 22 px breit, reicht 7 px über die
+   Zeilenfläche hinaus (darum kein Beschnitt) und endet am Symbolfeld; der
+   12-px-Pfeil steht bei 9 */
+#folderTree li > .container {
+  contain: size layout style !important;
+  padding-inline-start: max(0px, calc(var(--indent, 0px) - 16px)) !important;
+}
+
+#folderTree li > .container > .twisty {
+  flex: none !important;
+  box-sizing: border-box !important;
+  inline-size: 22px !important;
+  min-inline-size: 22px !important;
+  margin-inline: -7px 0 !important;
+  padding-inline: 8px 2px !important;
+}
+
+/* All Inboxes, All Sent: nicht aufklappbar, solange die Konten darunter ohnehin
+   stehen (Merkmal setzt die Erweiterung) */
+#folderTree li[data-mc-noexpand] > .container > .twisty {
+  visibility: hidden !important;
 }
 
 /* gewählte Zeile aller linken Seitenleisten immer grau, mit und ohne Fokus, nie
@@ -1411,8 +1477,8 @@ body.layout-wide {
 
 /* Abschnittstitel wie in Apple Mail („Favoriten“, „Google“, „iCloud“):
    Ansichtsnamen und Kontozeilen klein, grau, ohne Symbol; alle an einer
-   Kante (x = 16 in jeder Dichte; vor dem Namen hält Thunderbird 12 px frei),
-   über jedem außer dem ersten mehr Luft als darunter */
+   Kante (Zeichen bei 30, Name bei 56 in jeder Dichte), über jedem außer dem
+   ersten mehr Luft als darunter */
 :root[uidensity="compact"] {
   --mt-side-row: 24px;
   --mt-books-title-pad: 3px;
@@ -1430,8 +1496,11 @@ body.layout-wide {
 #folderTree .mode-container {
   min-height: 0 !important;
   height: var(--mt-section-h) !important;
-  margin: var(--mt-section-gap) 8px 0 var(--mt-fav-head-start) !important;
+  /* so breit wie die Zeilen (der Pfeil erscheint bei der Maus irgendwo auf der
+     Titelzeile, auch links vom Ring) */
+  margin: var(--mt-section-gap) 8px 0 !important;
   padding: 0 !important;
+  padding-inline-start: calc(var(--mt-fav-head-start) - 8px) !important;
   /* keine Linie über den Abschnitten (Thunderbird zeichnet sie über jedem
      außer dem ersten – mit ausgeblendetem „Alle Ordner“ stand sie nur
      teilweise); gegliedert wird wie in Apple Mail durch den Abstand */
@@ -1477,16 +1546,16 @@ body.layout-wide {
 
 /* Konten unter All Inboxes/All Sent ohne das wiederholte Ordnersymbol (Maintainer
    17.11.2026: „ok dann setzen wir A um“): der Kontopunkt steht unter dem Text
-   der Zeile darüber (x = 77), der Name dahinter (x = 92); „Local Folders“ hat
-   keinen Punkt, sein Name steht trotzdem bei 92 */
+   der Zeile darüber (x = 56), der Name dahinter (x = 71); „Local Folders“ hat
+   keinen Punkt, sein Name steht trotzdem bei 71 */
 #folderTree > li[data-mode="smart"] > ul > li > ul > li > .container .icon {
   display: none !important;
 }
 
 /* Abschnitt „Search“ während einer Suche (Board NAM2M, Soll des designers
    15.12.2026): Zeilen wie Ordnerzeilen, „All Mailboxes“ mit dem Symbol der
-   Sammelordner; Konten ohne Symbol mit Kontopunkt an dessen Stelle, der Name
-   bündig mit den übrigen Namen (Symbol 24 px = 9 px + Punkt 8 px + 7 px);
+   Sammelordner; Konten ohne Symbol mit Kontopunkt an dessen Stelle (30), der
+   Name bündig mit den übrigen Namen (56);
    „On My Mac“ ohne Punkt, Name ebenso bündig. Die Zeilen sind keine Ordner,
    Thunderbirds Twisty bleibt leer */
 #folderTree li.mc-search-row > .container > .twisty {
@@ -1498,11 +1567,11 @@ body.layout-wide {
 }
 
 #folderTree li.mc-search-row[mc-search-account] > .container .name {
-  padding-inline-start: 9px !important;
+  padding-inline-start: 0 !important;
 }
 
 #folderTree li.mc-search-row[mc-search-account]:not([style*="--mc-acc"]) > .container .name {
-  padding-inline-start: 24px !important;
+  padding-inline-start: 26px !important;
 }
 
 /* Tastaturfokus auf einer Zeile des Abschnitts (Pfeiltasten): Rahmen
@@ -1517,9 +1586,9 @@ body.layout-wide {
 }
 
 #folderTree > li[data-mode="smart"] > ul > li > ul > li > .container {
-  /* ohne Symbol fällt auch dessen Abstand weg: 9 px weniger, damit der
-     Punkt bei 77 steht */
-  padding-inline-start: calc(var(--mt-fav-row-start) + var(--mt-fav-level) - 9px) !important;
+  /* (nur ohne „Alle Ordner“ zu sehen) ohne Symbol: der Punkt steht unter dem
+     Text der Zeile darüber (56) */
+  padding-inline-start: calc(var(--mt-fav-row-start) + var(--mt-fav-level) - 7px) !important;
 }
 
 #folderTree > li[data-mode="smart"] > ul > li > ul > li:not([style*="--mc-acc"]) > .container .name {
@@ -1534,10 +1603,10 @@ body.layout-wide {
 
 /* Abschnittstitel einklappbar wie die Konten (Pfeil setzt die Erweiterung,
    Maintainer 17.11.2026): derselbe Pfeil an derselben Stelle wie bei den
-   Kontotiteln, rechts in der Titelzeile 16 px vom Rand der Leiste, immer
-   leise sichtbar (wie in Kalender und Chat, Maintainer 6.12.2026 „variante a
-   find ich gut.“); eingeklappt zeigt er nach rechts und die Ordner darunter
-   verschwinden */
+   Kontotiteln, rechts in der Titelzeile 16 px vom Rand der Leiste (Maintainer
+   6.12.2026 „variante a find ich gut.“), sichtbar nur beim Überfahren und mit
+   Tastaturfokus (siehe unten); eingeklappt zeigt er nach rechts und die Ordner
+   darunter verschwinden */
 #folderTree > li > .mode-container {
   position: relative !important;
   cursor: default !important;
@@ -1582,12 +1651,41 @@ body.layout-wide {
   display: none !important;
 }
 
-/* Kontotitel an der Kante der Abschnittstitel: Punkt bei 16, Name 15 px
-   dahinter (31); ihr Aufklapp-Pfeil steht wie der von „Favourites“ rechts in
+/* Kontotitel an der Kante der Abschnittstitel: Punkt bei 30, Name 18 px
+   dahinter (56); ihr Aufklapp-Pfeil steht wie der von „Favourites“ rechts in
    der Titelzeile, 16 px vom Rand der Leiste, in jeder Dichte (Maintainer
    6.12.2026 „variante a find ich gut.“) */
 #folderTree > li > ul > li[data-server-type] > .container {
-  padding-inline-start: 8px !important;
+  padding-inline-start: 22px !important;
+}
+
+/* Vor jedem Titel ein Zeichen von 8 px (designer 29.12.2026): Konten der Punkt
+   in der Kontofarbe, alle anderen Titel ein offener Ring im Grau der
+   Titelschrift */
+#folderTree > li > .mode-container > .mode-name::before,
+#folderTree > li > ul > li[data-server-type]:not([style*="--mc-acc"]) > .container > .name::before {
+  content: "" !important;
+  display: inline-block !important;
+  box-sizing: border-box !important;
+  width: 8px !important;
+  height: 8px !important;
+  margin-inline-end: 18px !important;
+  border: 1.5px solid var(--mt-text-tertiary) !important;
+  border-radius: 50% !important;
+  vertical-align: 1px !important;
+  pointer-events: none !important;
+}
+
+#folderTree > li > ul > li[data-server-type][style*="--mc-acc"] > .container > .name::before {
+  margin-inline-end: 18px !important;
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  #folderTree > li > .mode-container > .mode-name::before,
+  #folderTree > li > ul > li[data-server-type]:not([style*="--mc-acc"]) > .container > .name::before {
+    forced-color-adjust: none;
+    border-color: CanvasText !important;
+  }
 }
 
 #folderTree > li > ul > li[data-server-type] > .container > .name {
@@ -1596,12 +1694,19 @@ body.layout-wide {
   margin-inline-start: 0 !important;
 }
 
+/* Der Pfeil liegt über dem rechten Ende der Titelzeile: in Ruhe gehört der
+   Platz dem Namen und der Zahl der Ungelesenen, die an der Kante der Zahlen der
+   Ordnerzeilen steht. Die Tippfläche (ganze Zeilenhöhe, 24 px breit) wirkt auch,
+   solange er unsichtbar ist */
 #folderTree > li > ul > li[data-server-type] > .container > .twisty {
-  order: 99 !important;
-  min-width: 0 !important;
-  width: auto !important;
-  padding-inline: 0 !important;
-  margin-inline: 4px 0 !important;
+  position: absolute !important;
+  inset-block: 0 !important;
+  inset-inline-end: 0 !important;
+  block-size: auto !important;
+  inline-size: auto !important;
+  min-inline-size: 0 !important;
+  margin-inline: 0 !important;
+  padding-inline: 4px 8px !important;
 }
 
 #folderTree li[data-server-type] > .container .name {
@@ -1625,13 +1730,48 @@ img:is(.twisty-icon, [src="chrome://messenger/skin/icons/new/nav-down-sm.svg"]) 
   stroke: currentColor !important;
 }
 
-/* Pfeile immer leise sichtbar im Grau der Ungelesen-Zahlen, mit und ohne
-   Maus gleich (Fingerbedienung: Überfahren ist nie der einzige Weg;
-   Maintainer 29.11.2026, Variante A 30.11.2026, Nachtrag E29); bei „Kontrast
-   erhöhen“ folgt --mt-folder-count dem Grau der Sekundärtexte */
+/* Pfeile links an Ordnern mit Unterordnern immer leise sichtbar im Grau der
+   Ungelesen-Zahlen, mit und ohne Maus gleich (Fingerbedienung: Überfahren ist
+   nie der einzige Weg; Maintainer 29.11.2026, Variante A 30.11.2026, Nachtrag
+   E29); bei „Kontrast erhöhen“ folgt --mt-folder-count dem Grau der
+   Sekundärtexte */
 #folderTree .twisty {
   opacity: 1 !important;
   color: var(--mt-folder-count) !important;
+}
+
+/* Pfeile rechts in den Titelzeilen (Abschnitte, Konten, „On My Mac“): in Ruhe
+   unsichtbar, auch zugeklappt; sichtbar bei der Maus auf der Titelzeile und bei
+   Tastaturfokus auf dem Pfeil oder der Titelzeile (Maintainer 29.12.2026).
+   Nur über die Deckkraft, für Tastatur und Vorlesehilfe sind sie immer da.
+   Dieselbe Regel für Kalender, Aufgaben und Chat: spaces.css */
+#folderTree .mc-mode-twisty,
+#folderTree > li > ul > li[data-server-type] > .container > .twisty {
+  opacity: 0 !important;
+  transition: opacity 0.12s !important;
+}
+
+#folderTree .mode-container:hover > .mc-mode-twisty,
+#folderTree .mc-mode-twisty:focus-visible,
+#folderTree > li > ul > li[data-server-type] > .container:hover > .twisty,
+#folderTree:focus-visible > li > ul > li[data-server-type].selected > .container > .twisty {
+  opacity: 1 !important;
+}
+
+/* dabei rückt die Zahl der Ungelesenen nach links neben den Pfeil, der Name
+   kürzt sich davor; mit Warndreieck (mc-warn) immer, denn der Pfeil nimmt
+   Klicks auch unsichtbar an und läge sonst über dem Dreieck */
+#folderTree > li > ul > li[data-server-type].children[mc-warn] > .container,
+#folderTree > li > ul > li[data-server-type].children > .container:hover,
+#folderTree:focus-visible > li > ul > li[data-server-type].children.selected > .container {
+  padding-inline-end: 20px !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #folderTree .mc-mode-twisty,
+  #folderTree > li > ul > li[data-server-type] > .container > .twisty {
+    transition: none !important;
+  }
 }
 
 /* Ungelesen-Zähler: grau, halbfett und ohne Hintergrund, wie in Apple Mail
@@ -4484,6 +4624,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 /* jedes Teilstück der Kapsel: Fläche und Trennstrich links (wie die Toolbar) */
 :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):not([hidden]) {
   display: flex !important;
+  /* nie gestaucht: was nicht passt, weicht als ganze Gruppe ins „»“ (hookHeaderOverflow misst den Überlauf; bis zur
+     Mindestbreite geschrumpfte Stücke liefen nicht über und blieben gequetscht stehen) */
+  flex-shrink: 0 !important;
   align-items: center !important;
   height: var(--mt-cap-h, 38px) !important;
   min-height: var(--mt-cap-h, 38px) !important;
@@ -4591,11 +4734,11 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
    nur die Trennstriche links und rechts von ihm (der Strich hängt am rechten
    Stück seines Stoßes); der Knopf bzw. die Hälfte des geteilten Knopfs unter der
    Maus bekommt eine runde Fläche mit Abstand zum Kapselrand */
-:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton):hover) > #hdrSmartReplyButton,
-:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrSmartReplyButton, #hdrForwardButton):hover) > #hdrForwardButton,
-:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton):hover) > #hdrTrashButton,
-:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrTrashButton, #hdrJunkButton):hover) > #hdrJunkButton,
-:root[mc-standalone] #header-view-toolbar:has(> :is(#otherActionsButton, #starMessageButton):hover) > #starMessageButton {
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton):hover, > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton):focus-visible, > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton) :focus-visible) > #hdrSmartReplyButton,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrSmartReplyButton, #hdrForwardButton):hover, > :is(#hdrSmartReplyButton, #hdrForwardButton):focus-visible, > :is(#hdrSmartReplyButton, #hdrForwardButton) :focus-visible) > #hdrForwardButton,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton):hover, > :is(#hdrArchiveButton, #hdrTrashButton):focus-visible, > :is(#hdrArchiveButton, #hdrTrashButton) :focus-visible) > #hdrTrashButton,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrTrashButton, #hdrJunkButton):hover, > :is(#hdrTrashButton, #hdrJunkButton):focus-visible, > :is(#hdrTrashButton, #hdrJunkButton) :focus-visible) > #hdrJunkButton,
+:root[mc-standalone] #header-view-toolbar:has(> :is(#otherActionsButton, #starMessageButton):hover, > :is(#otherActionsButton, #starMessageButton):focus-visible, > :is(#otherActionsButton, #starMessageButton) :focus-visible) > #starMessageButton {
   background-image: var(--mt-cap-face) !important;
   /* (Größe und Lage des Trennstrichs nicht auf die Schichten der Fläche
      übertragen – die Lichtkante oben schrumpfte sonst auf 1 × 20 px) */
@@ -4605,9 +4748,9 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 
 /* (die Fläche deckt; eine Farbe darunter schimmerte an den runden Enden
    durch und änderte beim Überfahren die Kante) */
-:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):hover) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton),
-:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):hover) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton),
-:root[mc-standalone] #header-view-toolbar:has(> :is(#otherActionsButton, #starMessageButton):hover) > :is(#otherActionsButton, #starMessageButton) {
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):hover, > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton):focus-visible, > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton) :focus-visible) > :is(#hdrReplyToSenderButton, #hdrSmartReplyButton, #hdrForwardButton),
+:root[mc-standalone] #header-view-toolbar:has(> :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):hover, > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton):focus-visible, > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton) :focus-visible) > :is(#hdrArchiveButton, #hdrTrashButton, #hdrJunkButton),
+:root[mc-standalone] #header-view-toolbar:has(> :is(#otherActionsButton, #starMessageButton):hover, > :is(#otherActionsButton, #starMessageButton):focus-visible, > :is(#otherActionsButton, #starMessageButton) :focus-visible) > :is(#otherActionsButton, #starMessageButton) {
   background-color: transparent !important;
 }
 
@@ -4885,6 +5028,27 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   inset-inline-start: 3px !important;
   width: calc(100% - 6px) !important;
   background-color: var(--mt-cap-hover) !important;
+}
+
+/* Tastaturfokus im eigenen Nachrichtenfenster wie in der Mail-Symbolleiste (WFuWg): Ring innen auf ::after,
+   bei der Antworten-Gruppe am ganzen Kapselstück */
+:root[mc-standalone] #header-view-toolbar :is(toolbarbutton, button):focus-visible {
+  outline: none !important;
+}
+
+:root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, toolbaritem, button):is(:focus-visible, :has(:focus-visible))::after {
+  opacity: 1 !important;
+  z-index: 2 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+:root[mc-standalone] #header-view-toolbar > :is(#mcHdrPrintButton, #mcHdrMoveButton, #mcHdrFlagMenuButton):focus-visible::after {
+  z-index: -1 !important;
+}
+
+:root[mc-standalone] #header-view-toolbar > :is(#mcHdrPrintButton, #mcHdrMoveButton, #mcHdrFlagMenuButton):focus-visible:not(:hover)::after {
+  background-color: transparent !important;
 }
 
 :root[mc-standalone] #header-view-toolbar > :is(toolbarbutton, button):hover:not([disabled])::after,
@@ -5201,7 +5365,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
   pointer-events: none !important;
 }
 
-#unifiedToolbarContent li[item-id="mark-as"] button:hover::before {
+#unifiedToolbarContent li[item-id="mark-as"] button:is(:hover, :focus-visible)::before {
   opacity: 0 !important;
 }
 
@@ -5284,11 +5448,11 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
    (links und rechts davon); die übrigen Striche der Kapsel bleiben. Jeder
    Strich hängt am rechten Knopf seines Stoßes und weicht, wenn dieser oder
    sein linker Nachbar überfahren wird */
-#unifiedToolbarContent:has(> li:is([item-id="get-messages"], [item-id="write-message"]):hover) > li[item-id="write-message"]::before,
-#unifiedToolbarContent:has(> li:is([item-id="reply"], [item-id="reply-all"]):hover) > li[item-id="reply-all"]::before,
-#unifiedToolbarContent:has(> li:is([item-id="reply-all"], [item-id="forward-inline"]):hover) > li[item-id="forward-inline"]::before,
-#unifiedToolbarContent:has(> li:is([item-id="archive"], [item-id="delete"]):hover) > li[item-id="delete"]::before,
-#unifiedToolbarContent:has(> li:is([item-id="delete"], [item-id="junk"]):hover) > li[item-id="junk"]::before {
+#unifiedToolbarContent:has(> li:is([item-id="get-messages"], [item-id="write-message"]):hover, > li:is([item-id="get-messages"], [item-id="write-message"]) button:focus-visible) > li[item-id="write-message"]::before,
+#unifiedToolbarContent:has(> li:is([item-id="reply"], [item-id="reply-all"]):hover, > li:is([item-id="reply"], [item-id="reply-all"]) button:focus-visible) > li[item-id="reply-all"]::before,
+#unifiedToolbarContent:has(> li:is([item-id="reply-all"], [item-id="forward-inline"]):hover, > li:is([item-id="reply-all"], [item-id="forward-inline"]) button:focus-visible) > li[item-id="forward-inline"]::before,
+#unifiedToolbarContent:has(> li:is([item-id="archive"], [item-id="delete"]):hover, > li:is([item-id="archive"], [item-id="delete"]) button:focus-visible) > li[item-id="delete"]::before,
+#unifiedToolbarContent:has(> li:is([item-id="delete"], [item-id="junk"]):hover, > li:is([item-id="delete"], [item-id="junk"]) button:focus-visible) > li[item-id="junk"]::before {
   opacity: 0 !important;
 }
 
@@ -5428,6 +5592,53 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 ):has(button:hover:active:not([disabled]))::after {
   box-shadow: var(--mt-btn-press-in) !important;
   translate: none !important;
+}
+
+/* Tastaturfokus (WFuWg, designer 29.12.2026): Ring 2 px innen auf der Fläche, die beim Überfahren
+   erscheint (::after: Kreis 32 px, bei Verschieben Kapsel 3 px innen, bei Markieren das schmale Oval –
+   mit der Tastatur öffnet der Knopf das Menü), nie über Kapsel oder Stoß hinaus, nach Mausklick keiner.
+   Über der Fläche des Knopfs, damit sie ihn unter der Maus nicht verdeckt */
+#unifiedToolbarContent > li:is(
+  [item-id="get-messages"], [item-id="write-message"],
+  [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"],
+  [item-id="archive"], [item-id="delete"], [item-id="junk"],
+  [item-id="move-to"], [item-id="mark-as"]
+) button:focus-visible {
+  outline: none !important;
+}
+
+#unifiedToolbarContent > li:is(
+  [item-id="get-messages"], [item-id="write-message"],
+  [item-id="reply"], [item-id="reply-all"], [item-id="forward-inline"],
+  [item-id="archive"], [item-id="delete"], [item-id="junk"],
+  [item-id="move-to"], [item-id="mark-as"]
+):has(button:focus-visible)::after {
+  opacity: 1 !important;
+  z-index: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+/* (Verschieben malt seine graue Fläche selbst auf ::after: bleibt unter dem Symbol, ohne Maus ohne Fläche) */
+#unifiedToolbarContent > li[item-id="move-to"]:has(button:focus-visible)::after {
+  z-index: -1 !important;
+}
+
+#unifiedToolbarContent > li[item-id="move-to"]:has(button:focus-visible:not(:hover))::after {
+  background-color: transparent !important;
+}
+
+#unifiedToolbarContent > li[item-id="mark-as"]:not([mc-hot="star"]):has(button:focus-visible)::after {
+  inset-inline-start: 44px !important;
+  width: 22px !important;
+}
+
+/* einzelne runde Knöpfe 38 px: derselbe Ring, außen 32 px */
+#mcToolbarOverflow > button:focus-visible,
+#spacesToolbar + #button-appmenu:focus-visible,
+:is(#spacesPinnedButton, #mcTodayToggle, #mcTodayNew, #mcListHeader > .mc-lh-plus):focus-visible {
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -5px !important;
 }
 
 /* Verschieben: Fläche 3 px innen statt bis an den Rand */
@@ -6393,7 +6604,7 @@ findbar .findbar-closebutton[data-mc-label] > .toolbarbutton-icon {
 #folderTree li > .container .icon {
   width: 22px !important;
   height: 22px !important;
-  margin-inline-start: -2px !important;
+  margin-inline-start: 0 !important;
   margin-inline-end: 4px !important;
   /* eigene Ordnerfarben und Schlagwort-Farben (--icon-color) bleiben erhalten */
   color: var(--icon-color, var(--mt-accent)) !important;
@@ -6946,8 +7157,35 @@ menupopup:not(.autoscroller) {
   --menuitem-border-radius: 6px !important;
   --menuitem-padding-block: 3px !important;
   --menuitem-padding-inline: 10px !important;
+  /* Abstände je Menü, hier für Menüs ohne Häkchen (an jedem Menü gesetzt, damit
+     ein Untermenü nicht die Spalte des Menüs darüber erbt): Innenabstand der
+     Zeile bis zur Textkante (Mac 1 px weniger, dort hat der Inhalt zusätzlich
+     1 px Rand), Häkchenspalte, Abschnittstitel, Trennstrich */
+  --mc-menu-pad: 9px;
+  --mc-check-col: 0px;
+  --mc-caption-inset: 12px;
+  --mc-sep-inset: 14px;
   font-family: var(--mt-font) !important;
   font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+}
+
+@media (-moz-platform: macos) {
+  menupopup:not(.autoscroller) {
+    --mc-menu-pad: 8px;
+  }
+}
+
+/* Häkchenspalte: jedes Menü mit einem sichtbaren Eintrag zum Anhaken oder
+   Auswählen, auch wenn gerade nichts angehakt ist (der Text springt beim
+   Umschalten nicht), und jede Auswahlliste. Ausgenommen sind Schlagwörter
+   (Ordnersymbol statt Häkchen), Einträge mit eigenem Bild und die
+   Endzeit-Liste (eigene Vorlage). Abschnittstitel haben keinen Zeilenrand
+   (5 px), Trennstriche stehen 14 px vom sichtbaren Menürand */
+menupopup:not(.mc-end-list):has(> menuitem:is([type="checkbox"], [type="radio"], [checked="true"]:not(.menuitem-iconic)):not([image], .mc-tag-item, [hidden], [mc-ctx-off], #markFlaggedToolbarItem)),
+menulist > menupopup:has(> menuitem:not(.menuitem-iconic, [image], [hidden])) {
+  --mc-check-col: var(--mt-menu-check-col);
+  --mc-caption-inset: calc(5px + var(--mc-menu-pad) + var(--mt-menu-check-col));
+  --mc-sep-inset: calc(4px + var(--mc-menu-pad));
 }
 
 /* Tooltips wie die übrigen halo-Popups (Freigabe 15.11.2026, „Kleine
@@ -7032,10 +7270,10 @@ menupopup > :is(menu, menuitem) {
    Hinweisleiste, Schreiben …) eine leere Symbolspalte frei, in anderen nur
    bei Einträgen mit Häkchen (Ignore/Watch Thread) – der Text sprang zwischen
    zwei Spalten. Leere Symbolplätze fallen weg; das Häkchen eines
-   eingeschalteten Eintrags steht links davor im Rand, ohne den Text zu
-   verschieben. Einträge mit eigenem Symbol (Ordner, Einfügen, Ausrichten …)
+   eingeschalteten Eintrags steht in der Häkchenspalte davor (unten).
+   Einträge mit eigenem Symbol (Ordner, Einfügen, Ausrichten …)
    behalten es, das Symbol beginnt in der Textspalte */
-menupopup > :is(menu:not(.menu-iconic), menuitem:not(.menuitem-iconic, [image], [type="checkbox"], [type="radio"], [checked="true"], [selected="true"]), menucaption) > .menu-icon {
+menupopup > :is(menu:not(.menu-iconic), menuitem:not(.menuitem-iconic, [image], [type="checkbox"], [type="radio"], [checked="true"], [selected]), menucaption) > .menu-icon {
   display: none !important;
 }
 
@@ -7050,33 +7288,83 @@ menupopup > :is(menu:not(.menu-iconic), menuitem:not(.menuitem-iconic, [image], 
   display: none !important;
 }
 
-menupopup > menuitem:is([type="checkbox"], [type="radio"], [checked="true"], [selected="true"]):not(.menuitem-iconic, [image]) > .menu-icon {
+/* Häkchen in der Spalte vor dem Text, auf allen Systemen dasselbe Bild
+   (Windows nahm ein eigenes, Linux Kästchen und Punkte, der Mac in den
+   Einstellungen ein Schriftzeichen). Die Ränder heben sich auf: Der Text steht
+   mit und ohne Häkchen an derselben Stelle; order hält es auch vor dem
+   Kontopunkt im Absender-Menü */
+menupopup:not(.mc-end-list) > menuitem:is([type="checkbox"], [type="radio"], [checked="true"]:not(.menuitem-iconic)):not([image], .mc-tag-item) > .menu-icon,
+menulist > menupopup > menuitem[selected]:not(.menuitem-iconic, [image]) > .menu-icon {
   display: flex !important;
+  order: -1 !important;
+  flex: none !important;
+  appearance: none !important;
+  content: url("resource://mailcards/icons/menu-check.svg") !important;
+  visibility: hidden !important;
   box-sizing: border-box !important;
-  width: var(--mt-menu-check-size) !important;
+  width: var(--mt-menu-check-w) !important;
   min-width: 0 !important;
-  height: var(--mt-menu-check-size) !important;
+  height: var(--mt-menu-check-h) !important;
   padding: 0 !important;
   margin-block: 0 !important;
-  margin-inline: calc(-1 * (var(--mt-menu-check-size) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
+  margin-inline: calc(-1 * (var(--mt-menu-check-w) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
   align-self: center !important;
+  -moz-context-properties: stroke !important;
+  stroke: currentColor !important;
+}
+
+menupopup:not(.mc-end-list) > menuitem:is([type="checkbox"], [type="radio"], [checked="true"]:not(.menuitem-iconic)):not([image], .mc-tag-item)[checked] > .menu-icon,
+menulist > menupopup > menuitem[selected]:not(.menuitem-iconic, [image]) > .menu-icon {
+  visibility: inherit !important;
+}
+
+/* das Schriftzeichen, das Thunderbird am Mac davor setzt, entfällt */
+menupopup[needsgutter] > :is(menu, menuitem, menucaption)::before {
+  display: none !important;
 }
 
 /* Gleiche Textkante in allen Menüs, 15 px vom Menürand: Windows und Linux
    rücken in der Menüleiste und in Menüs mit „gutter-popup“ (Ordnerliste)
    Einträge ohne Häkchen um 24 px + 0,5rem ein, solange nichts angehakt ist
    („needsgutter“); „Favorite Folder“ und „Work Offline“ standen außer der
-   Reihe. Der Mac hat zusätzlich 1 px Rand um den Inhalt, darum dort 1 px
-   weniger. :where() hält die Gewichtung niedrig, so behalten Auswahllisten
-   auf about:-Seiten, „Konto hinzufügen“ und die Endzeit-Liste ihren Abstand;
-   Menüs von Erweiterungen bleiben unberührt */
-menupopup:where(:not(.webextension-menupopup, .mc-end-list)) > :is(menu, menuitem) {
-  padding-inline-start: 8px !important;
+   Reihe. In Menüs mit Häkchen kommt die Spalte dazu (30,5 px). :where() hält
+   die Gewichtung niedrig, so behalten „Konto hinzufügen“ und die
+   Endzeit-Liste ihren Abstand; Menüs von Erweiterungen bleiben ohne Häkchen
+   unberührt */
+menupopup:where(:not(.webextension-menupopup, .mc-end-list)) > :is(menu, menuitem),
+.webextension-menupopup:has(> menuitem:is([type="checkbox"], [type="radio"]):not([image], [hidden])) > :is(menu, menuitem) {
+  padding-inline-start: calc(var(--mc-menu-pad) + var(--mc-check-col)) !important;
 }
 
-@media not (-moz-platform: macos) {
-  menupopup:where(:not(.webextension-menupopup, .mc-end-list)) > :is(menu, menuitem) {
-    padding-inline-start: 9px !important;
+/* Auswahllisten am Mac liegen über dem Feld: so weit links öffnen, dass der
+   Text des gewählten Eintrags genau über dem Feldtext steht (--mc-field-text =
+   Abstand des Texts vom Feldrand, abweichende Felder setzen ihn selbst). Unter
+   Windows und Linux klappen sie bündig unter dem Feld auf.
+   --panel-box-shadow-margin gibt ihnen auch auf Seiten ohne Thunderbirds
+   Menü-Stilblatt (Einstellungen) den 1-px-Rand um den Inhalt, den alle anderen
+   Menüs haben; einen Schatten zeichnet hier nur das System */
+@media (-moz-platform: macos) {
+  menulist > menupopup {
+    --panel-box-shadow-margin: 1px !important;
+  }
+
+  menulist > menupopup:not([position]) {
+    margin-inline-start: calc(var(--mc-field-text, 10px) - 15px - var(--mc-check-col)) !important;
+  }
+
+  /* Termin-Fenster: Felder ohne eigene Fläche, die Beschriftung beginnt am Rand */
+  :root[mc-apple-event] #event-grid tr[data-mc-card] menulist {
+    --mc-field-text: 4px;
+  }
+
+  :root[mc-apple-event] #event-grid :is(tr[data-mc-card="time"] menulist, #item-calendar) {
+    --mc-field-text: 0px;
+  }
+
+  /* Schnellfenster: Auswahlfelder mit 6 px Innenabstand (die Liste eines
+     HTML-Auswahlfelds liegt außerhalb des Felds im Hauptfenster) */
+  :root:has(#mcQuickPanel select:open) #ContentSelectDropdown {
+    --mc-field-text: 6px;
   }
 }
 
@@ -7090,31 +7378,19 @@ menupopup > :is(menu, menuitem)[_moz-menuactive]:not([disabled]) {
 /* Auswahllisten in Inhaltsseiten (Einstellungen, Kontoeinstellungen …):
    Thunderbirds In-Content-Stil hinterlegt den gewählten Eintrag dauerhaft
    blau – mit dem Eintrag unter der Maus waren es zwei Balken. Wie in macOS
-   nur das Häkchen; Zeilen 24 px mit 8 px Innenabstand wie die übrigen Menüs,
+   nur das Häkchen; Zeilen 24 px, Text in der Spalte der übrigen Menüs,
    Rundung 7 px (Menürundung 12 minus 5 px Einzug) */
 @-moz-document url-prefix("about:") {
   menulist > menupopup > :is(menu, menuitem) {
     min-height: 24px !important;
     padding-block: 0 !important;
-    padding-inline: 8px 22px !important;
+    padding-inline: calc(var(--mc-menu-pad) + var(--mc-check-col)) 22px !important;
     border-radius: 7px !important;
   }
 
   menulist > menupopup > :is(menu, menuitem)[selected]:not([_moz-menuactive]) {
     background-color: transparent !important;
     color: var(--mt-text) !important;
-  }
-
-  /* Häkchen des gewählten Eintrags (macOS zeichnet es als ::before in einer
-     eigenen Spalte) links davor im Rand wie in den übrigen Menüs: der Text
-     beginnt in derselben Spalte */
-  menulist > menupopup[needsgutter] > :is(menu, menuitem, menucaption)::before {
-    box-sizing: border-box !important;
-    width: var(--mt-menu-check-field) !important;
-    margin-inline: calc(-1 * (var(--mt-menu-check-field) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
-    padding: 0 !important;
-    text-align: center !important;
-    font-size: calc(var(--mt-menu-check-field) + 1px) !important;
   }
 }
 
@@ -7170,7 +7446,7 @@ menupopup > menuitem.mc-tag-item > .mc-tag-icon {
 }
 
 menupopup > menuseparator {
-  margin: 5px 14px !important;
+  margin: 5px var(--mc-sep-inset, 14px) !important;
   padding: 0 !important;
   height: 0 !important;
   min-height: 0 !important;
@@ -7188,22 +7464,6 @@ menupopup > menuseparator::before {
    unserer halbtransparenten Menüfläche wirkten die Zeilen wie Kacheln */
 #ContentSelectDropdown > menupopup > :is(menuitem, menucaption):not([_moz-menuactive="true"]) {
   background-color: transparent !important;
-}
-
-/* Häkchen beim gewählten Eintrag wie in den Auswahllisten der Einstellungen
-   (Zeichen im Feld 8 px links davor im Rand, 1 px Luft, der Text bleibt in
-   derselben Spalte); Thunderbird zeigt im aufgeklappten <select> sonst nur
-   beim Öffnen die Akzentfläche (Erinnerungs-Menü des Schnellfensters) */
-#ContentSelectDropdown > menupopup > menuitem[selected]::before {
-  content: "\2713" !important;
-  display: block !important;
-  visibility: visible !important;
-  box-sizing: border-box !important;
-  width: var(--mt-menu-check-field) !important;
-  margin-inline: calc(-1 * (var(--mt-menu-check-field) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
-  padding: 0 !important;
-  text-align: center !important;
-  font-size: calc(var(--mt-menu-check-field) + 1px) !important;
 }
 
 panel {
@@ -8103,8 +8363,19 @@ unified-toolbar {
   pointer-events: none !important;
 }
 
-#mcListHeader .mc-lh-tools:hover > .mc-lh-filter::after {
+#mcListHeader .mc-lh-tools:hover > .mc-lh-filter::after,
+#mcListHeader .mc-lh-tools:has(> button:focus-visible) > .mc-lh-filter::after {
   opacity: 0 !important;
+}
+
+/* Tastaturfokus: Ring innen am Kreis 32 px, ohne weitere Linie außen (WFuWg) */
+#mcListHeader .mc-lh-tools > button:focus-visible {
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+#mcListHeader .mc-lh-tools > button:focus-visible:not(:hover) {
+  box-shadow: none !important;
 }
 
 /* nur „…“ (Aufgaben, Adressbuch: ohne Filter): Kreis 38 px mitten im 40er Platz */
@@ -8486,7 +8757,7 @@ ul.toolbar-target:not(#unifiedToolbarContent) > li:not([item-id="search-bar"], [
   min-block-size: 38px !important;
   block-size: 38px !important;
   margin: 0 !important;
-  padding: 0 11px !important;
+  padding: 0 9px !important;
   border: none !important;
   border-radius: var(--mt-radius-capsule, 999px) !important;
   background: transparent !important;
@@ -8497,8 +8768,8 @@ ul.toolbar-target:not(#unifiedToolbarContent) > li:not([item-id="search-bar"], [
 }
 
 ul.toolbar-target:not(#unifiedToolbarContent) > li:not([item-id="search-bar"], [item-id="spacer"]) button .button-icon {
-  inline-size: 20px !important;
-  block-size: 20px !important;
+  inline-size: 22px !important;
+  block-size: 22px !important;
 }
 
 /* jede Kapsel plastisch wie in der Leiste; einzeln stehende Knöpfe (Ordner,
@@ -8667,8 +8938,8 @@ search-bar.palette-search {
   color: var(--mt-text-secondary) !important;
 }
 
-/* Auswahl: runde Symbolknöpfe (40 px, grau mit Lichtkante) mit Namen
-   darunter, ohne Kacheln */
+/* Auswahl: runde Symbolknöpfe (38 px, grau mit Lichtkante, Symbol 22 px wie
+   in der Leiste) mit Namen darunter, ohne Kacheln */
 ul[is="customization-palette"] {
   margin: 0 !important;
   gap: 6px 4px !important;
@@ -8693,9 +8964,9 @@ ul[is="customization-palette"] .preview {
 
 ul[is="customization-palette"] .preview-icon {
   box-sizing: content-box !important;
-  inline-size: 18px !important;
-  block-size: 18px !important;
-  padding: 11px !important;
+  inline-size: 22px !important;
+  block-size: 22px !important;
+  padding: 8px !important;
   border-radius: 50% !important;
   background-color: var(--mt-control) !important;
   box-shadow: var(--mt-btn-lite-shadow, none) !important;
@@ -10851,7 +11122,7 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
 
 /* Kalenderliste: Überschrift klein und grau wie „Google“/„Other“ bei Apple */
 #calendarListHeader {
-  padding: 14px 16px 4px !important;
+  padding: 14px 16px 4px 30px !important;
   background: transparent !important;
   border: none !important;
 }
@@ -10863,6 +11134,35 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
   padding-top: 16px !important;
 }
 
+/* Vor den Titeln ohne Konto („Calendars“, „Task Lists“, „Address Books“, im
+   Chat „Conversations“ …) derselbe offene Ring wie in der Ordnerliste der Mail
+   (designer 31.12.2026, Variante C): 8 px bei 30 bis 38, Mitte 34 wie die
+   Symbole der Zeilen, der Name beginnt bei 56 wie die Namen der Zeilen */
+#calendar-list-header-label::before,
+#mcBooksHeader::before,
+#contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup)::before {
+  content: "" !important;
+  display: inline-block !important;
+  flex: none !important;
+  box-sizing: border-box !important;
+  width: 8px !important;
+  height: 8px !important;
+  margin-inline-end: 18px !important;
+  border: 1.5px solid var(--mt-text-tertiary) !important;
+  border-radius: 50% !important;
+  vertical-align: 1px !important;
+  pointer-events: none !important;
+}
+
+@media (prefers-contrast: more), (forced-colors: active) {
+  #calendar-list-header-label::before,
+  #mcBooksHeader::before,
+  #contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup)::before {
+    forced-color-adjust: none;
+    border-color: CanvasText !important;
+  }
+}
+
 #calendar-list-header-label {
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;
@@ -10870,20 +11170,29 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
   text-transform: none !important;
 }
 
-/* Pfeil immer leise sichtbar wie die Pfeile der Ordnerliste (Grau der
-   Ungelesen-Zahlen), nicht erst beim Überfahren (Fingerbedienung,
-   Maintainer 29.11.2026) */
+/* Pfeil rechts in der Titelzeile wie in der Ordnerliste der Mail: in Ruhe
+   unsichtbar, auch zugeklappt, sichtbar bei der Maus auf der Titelzeile und bei
+   Tastaturfokus (Maintainer 29.12.2026), im Grau der Ungelesen-Zahlen */
 #toggleCalendarIcon {
-  opacity: 1 !important;
+  opacity: 0 !important;
   color: var(--mt-folder-count) !important;
+  transition: opacity 0.12s !important;
 }
 
 /* Der Pfeil dreht sich nur, wenn man selbst auf- oder zuklappt: Thunderbird
    setzt den Zustand (checked) bei jedem Wechsel in Kalender oder Aufgaben neu,
    die Drehung (150 ms) lief dann in den ersten Bildern jedes Wechsels ab
    (gemessen: Pfeil 17 → 12 px breit über rund 70 ms) */
-.calendar-list-header:not(:hover, :focus-visible) > img {
-  transition: none !important;
+#calendarListHeader:is(:hover, :focus-visible) > #toggleCalendarIcon {
+  opacity: 1 !important;
+  transition: transform 150ms ease, opacity 0.12s !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #toggleCalendarIcon,
+  #calendarListHeader:is(:hover, :focus-visible) > #toggleCalendarIcon {
+    transition: none !important;
+  }
 }
 
 #calendar-list {
@@ -10941,7 +11250,7 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
   gap: var(--mt-side-gap);
   min-height: var(--mt-side-row);
   margin: 0 8px 8px;
-  padding: 0 8px;
+  padding: 0 8px 0 15px;
   border-radius: var(--mt-radius-row);
   font-size: calc(13px * var(--mt-font-scale, 1));
   color: var(--mt-text-tertiary);
@@ -11012,11 +11321,6 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
   font-size: var(--mt-sidebar-font);
   color: var(--mt-text);
   cursor: default;
-}
-
-#mcTaskLists .mc-tl-row:hover {
-  /* Fläche unter der Maus wie in der Ordnerliste der Mail (Gesamtentwurf 4/5) */
-  background: var(--mt-hover);
 }
 
 #mcTaskLists .mc-tl-row.selected {
@@ -11112,10 +11416,12 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
   display: none !important;
 }
 
+/* Symbolfeld 22 px bei 23 (Kästchen 16 px mittig, 26 bis 42), Name bei 56 wie
+   in der Ordnerliste der Mail (designer 31.12.2026, Variante C) */
 #calendar-list > li {
   position: relative !important;
   min-height: var(--mt-side-row) !important;
-  padding: 0 8px !important;
+  padding: 0 8px 0 15px !important;
   margin: 0 !important;
   border-radius: var(--mt-radius-row) !important;
   gap: var(--mt-side-gap) !important;
@@ -11123,10 +11429,6 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
   font-size: var(--mt-sidebar-font) !important;
   color: var(--mt-text) !important;
   background: transparent !important;
-}
-
-#calendar-list > li:hover {
-  background: var(--mt-hover) !important;
 }
 
 #calendar-list > li.selected {
@@ -11204,7 +11506,7 @@ richlistitem > .calendar-color:not([style*="background-color"]) {
 /* die eigentliche Checkbox liegt unsichtbar über dem Kästchen */
 #calendar-list > li input.calendar-displayed {
   position: absolute !important;
-  inset-inline-start: 11px !important;
+  inset-inline-start: 18px !important;
   width: 16px !important;
   height: 16px !important;
   margin: 0 !important;
@@ -11649,6 +11951,12 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
   box-shadow: var(--mt-btn-press-in) !important;
 }
 
+/* Tastaturfokus: Ring innen auf der Fläche unter der Maus (WFuWg) */
+#viewToggle .calview-toggle-item:focus-visible {
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
 /* ‹  Today  › wie in Apple Kalender: eine Kapsel, darin Pfeil – „Heute“ – Pfeil */
 #calendarControls {
   order: 2 !important;
@@ -11698,6 +12006,15 @@ calendar-minimonth:not(#calMinimonth, #today-minimonth, #from-minimonth, #to-min
 #calendarControls .button-group > button:not([disabled]):hover:active {
   background: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
+}
+
+#calendarControls .button-group > button:focus-visible {
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+#calendarControls .button-group > button:focus-visible:not(:hover) {
+  box-shadow: none !important;
 }
 
 #calendarControls .button-group > :is(#previousViewButton, #nextViewButton)::before,
@@ -12498,8 +12815,9 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   display: none !important;
 }
 
-#task-tree-filtergroup > radio:hover {
-  background: color-mix(in srgb, var(--mt-text) 5%, transparent) !important;
+/* keine Fläche beim Überfahren, auch nicht Thunderbirds eigene */
+#task-tree-filtergroup > radio:not([selected]) {
+  background: transparent !important;
 }
 
 #task-tree-filtergroup > radio[selected] {
@@ -13996,11 +14314,11 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
 }
 
 /* Überschrift (setzt die Erweiterung) auf derselben Höhe und im selben Stil
-   wie „Favoriten“ in der Mail, an der Kante aller Abschnittstitel (x = 16,
-   Maintainer 6.12.2026 „variante a find ich gut.“) */
+   wie „Favoriten“ in der Mail, an der Kante aller Abschnittstitel (Ring bei
+   30, Name bei 56, designer 31.12.2026, Variante C) */
 #mcBooksHeader {
   /* Mitte der Zeile 23 px unter der Kante (halbe Zeilenhöhe abgezogen) */
-  padding: calc(23px - 7px * var(--mt-font-scale, 1)) 16px var(--mt-books-title-pad) 16px !important;
+  padding: calc(23px - 7px * var(--mt-font-scale, 1)) 16px var(--mt-books-title-pad) 30px !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   line-height: calc(14px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;
@@ -14014,8 +14332,8 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
 }
 
 /* Zeilen wie in allen Seitenleisten (Gesamtentwurf 4/5): 32 px ohne Lücken
-   (auch nicht unter „All Contacts“), gewählte Fläche 8 px vom Rand, Pfeilspalte
-   wie in der Mail: Symbol bei 44 px, Text bei 77 px */
+   (auch nicht unter „All Contacts“), gewählte Fläche 8 px vom Rand, Spalten wie
+   in der Mail: Pfeil bei 9, Symbol bei 23, Text bei 56 px */
 #books > li.bookRow {
   margin-block: 0 !important;
 }
@@ -14023,7 +14341,7 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
 #books .bookRow > .bookRow-container {
   min-height: var(--mt-side-row) !important;
   margin-inline: 0 !important;
-  padding-inline: 8px !important;
+  padding-inline: 0 8px !important;
   border-radius: var(--mt-radius-row) !important;
   background: transparent !important;
   color: var(--mt-text) !important;
@@ -14031,8 +14349,11 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   align-items: center !important;
 }
 
-#books .bookRow > .bookRow-container:hover {
-  background: var(--mt-hover) !important;
+/* Bei offenem Kontextmenü zeigt der Rahmen die Zeile (keine Fläche beim
+   Überfahren, Maintainer 29.12.2026) */
+#books li.context-menu-target:not(.selected) > :is(.bookRow-container, .listRow-container) {
+  outline: 1px solid AccentColor !important;
+  outline-offset: -1px !important;
 }
 
 #books .bookRow > .bookRow-container {
@@ -14054,7 +14375,7 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   flex: none !important;
   width: var(--mt-side-icon) !important;
   height: var(--mt-side-icon) !important;
-  margin-inline: 6px var(--mt-side-gap) !important;
+  margin-inline: 0 var(--mt-side-gap) !important;
   content: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'/%3E") !important;
   background-color: var(--mt-accent) !important;
   mask: var(--mi-addressbook) center / contain no-repeat !important;
@@ -14077,13 +14398,15 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   color: var(--mt-folder-count) !important;
 }
 
-/* Pfeilspalte wie in der Ordnerliste der Mail: Pfeil bei x = 29–41, Symbol bei 44 */
+/* Pfeilspalte wie in der Ordnerliste der Mail: das Feld bleibt 22 px breit,
+   reicht 7 px über die Zeilenfläche hinaus und endet am Symbolfeld, der
+   12-px-Pfeil steht bei 9 */
 #books .bookRow > .bookRow-container > .twisty {
-  margin-inline-start: 8px !important;
-}
-
-#books .bookRow-icon {
-  margin-inline-start: -2px !important;
+  flex: none !important;
+  box-sizing: border-box !important;
+  inline-size: 22px !important;
+  margin-inline: -7px 0 !important;
+  padding-inline: 8px 2px !important;
 }
 
 /* Name direkt 11 px (--mt-side-gap) hinter dem Symbol – auch bei Verteilerlisten,
@@ -14098,7 +14421,7 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   min-height: var(--mt-side-row) !important;
   margin-inline: 0 !important;
   /* Einrückung unter dem Buch: Symbol 16 px rechts vom Buchsymbol (Thunderbird: 51 px) */
-  padding-inline-start: 52px !important;
+  padding-inline-start: 31px !important;
   padding-inline-end: 8px !important;
   border: none !important;
   border-radius: var(--mt-radius-row) !important;
@@ -14107,10 +14430,6 @@ calendar-event-box :is(.alarm-icons-box, .item-classification-icon, .item-recurr
   color: var(--mt-text) !important;
   font-size: var(--mt-sidebar-font) !important;
   align-items: center !important;
-}
-
-#books .listRow > .listRow-container:hover {
-  background: var(--mt-hover) !important;
 }
 
 #books .listRow.selected > .listRow-container {
@@ -14922,6 +15241,11 @@ chat-conversation .conv-top,
   color: var(--mt-text) !important;
 }
 
+/* keine Fläche beim Überfahren (Thunderbird tönt die Zeile sonst) */
+#contactlistbox > richlistitem:not([selected]) {
+  background: transparent !important;
+}
+
 /* ohne Thunderbirds blauen Strich links und die Ränder oben und unten an der
    Auswahl: die Fläche allein zeigt sie, wie in der Ordnerliste (Platz bleibt) */
 #contactlistbox > richlistitem[selected] {
@@ -14949,16 +15273,17 @@ chat-conversation .conv-top,
 }
 
 /* Abschnittstitel („Conversations“, „Online Contacts“, „Offline Contacts“)
-   wie in den übrigen Seitenleisten: Titel an der Kante x = 16, Titelzeile und
+   wie in den übrigen Seitenleisten: Ring bei 30, Titel bei 56, Titelzeile und
    Luft darüber wie „Favourites“ in der Mail (erster Titel mit der Mitte 23 px
    unter der Kante, 6 px davon hält die Liste frei), Pfeil zum Einklappen rechts
-   in der Titelzeile 16 px vom Rand, immer leise sichtbar im Grau der
-   Ungelesen-Zahlen (Maintainer 6.12.2026 „variante a find ich gut.“, E52) */
+   in der Titelzeile 16 px vom Rand im Grau der Ungelesen-Zahlen (Maintainer
+   6.12.2026 „variante a find ich gut.“, E52), sichtbar nur bei der Maus auf der
+   Titelzeile und bei Tastaturfokus (Maintainer 29.12.2026) */
 #contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup) {
   min-height: 0 !important;
   height: var(--mt-section-h) !important;
   margin: var(--mt-section-gap) 0 0 !important;
-  padding-inline: 8px !important;
+  padding-inline: 22px 8px !important;
   background: transparent !important;
   color: var(--mt-text-tertiary) !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
@@ -14967,6 +15292,11 @@ chat-conversation .conv-top,
 
 #contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup):first-child {
   margin-block-start: calc(23px - var(--mt-section-h) / 2 - 6px) !important;
+}
+
+/* (der Ring ist hier ein Kind der Zeile, mit 2 px unten liegt er auf der Höhe wie vor den übrigen Titeln) */
+#contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup)::before {
+  margin-block-end: 2px !important;
 }
 
 #contactlistbox > richlistitem:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup) > label {
@@ -14981,19 +15311,31 @@ chat-conversation .conv-top,
   block-size: 12px !important;
   margin: 0 !important;
   padding: 0 !important;
-  opacity: 1 !important;
+  opacity: 0 !important;
   color: var(--mt-folder-count) !important;
+  transition: transform 200ms ease, opacity 0.12s !important;
 }
 
-/* Zeilen mit Pfeilspalte wie Mail und Adressbuch: Symbolfeld 22 px bei x = 44
-   (das 16-px-Symbol des Chat-Dienstes mittig darin, wie die Kontrollkästchen
-   der Kalenderliste), Name 11 px dahinter bei x = 77; das Kreuz zum Schließen
-   steht unter der Maus in der Pfeilspalte (Mitte wie die Ordnerpfeile, x = 35).
+#contactlistbox > richlistitem:hover > .twisty,
+#contactlistbox:focus-visible > richlistitem[selected] > .twisty {
+  opacity: 1 !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #contactlistbox > richlistitem .twisty {
+    transition: none !important;
+  }
+}
+
+/* Zeilen wie Mail und Adressbuch: Symbolfeld 22 px bei x = 23 (das 16-px-Symbol
+   des Chat-Dienstes mittig darin, wie die Kontrollkästchen der Kalenderliste),
+   Name 11 px dahinter bei x = 56; das Kreuz zum Schließen steht unter der Maus
+   in der Pfeilspalte vor dem Symbol (8 bis 24, innerhalb der Zeilenfläche).
    Thunderbirds Strich links (.box-line) ist schon unsichtbar und nimmt keinen
    Platz mehr */
 #contactlistbox > richlistitem:not(:is(#conversationsGroup, #onlinecontactsGroup, #offlinecontactsGroup)) {
   position: relative !important;
-  padding-inline-start: calc(36px + (var(--mt-side-icon) - 16px) / 2) !important;
+  padding-inline-start: calc(15px + (var(--mt-side-icon) - 16px) / 2) !important;
 }
 
 #contactlistbox > richlistitem > .box-line {
@@ -15002,7 +15344,7 @@ chat-conversation .conv-top,
 
 #contactlistbox > richlistitem > .closeConversationButton {
   position: absolute !important;
-  inset-inline-start: 19px !important;
+  inset-inline-start: 0 !important;
   inset-block-start: calc(50% - 8px) !important;
   margin: 0 !important;
 }
@@ -15304,10 +15646,6 @@ splitter.splitter:has(+ .conv-bottom) {
   font-weight: 400 !important;
 }
 
-#categories > richlistitem.category:hover {
-  background: var(--mt-hover) !important;
-}
-
 #categories > richlistitem.category[selected] {
   background: var(--mt-selected-unfocused) !important;
   font-weight: var(--mt-sidebar-selected-weight) !important;
@@ -15559,10 +15897,6 @@ splitter.splitter:has(+ .conv-bottom) {
 .mc-subcat[level="2"] {
   padding-inline-start: 57px;
   color: var(--mt-text-secondary, var(--mt-text));
-}
-
-.mc-subcat:hover {
-  background: var(--mt-hover);
 }
 
 .mc-subcat[current] {
@@ -16578,6 +16912,204 @@ input[type="number"]:is(.size2, .size3, .size4, .size5)::-moz-number-spin-box {
   display: none !important;
 }
 
+/* Kontoseite in den Einstellungen (hookAccountPage): Kopf mit Zeichen, Name und
+   Adresse statt Thunderbirds Überschrift, Unterseiten als Zeilen, Knöpfe unten */
+:root[mc-account-page] #containerBox > .dialogheader,
+:root[mc-account-page] #containerBox > hbox:has(> #protocolIcon) {
+  display: none !important;
+}
+
+.mc-account-head {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin: 0 0 20px;
+}
+
+/* (neutrales Feld, hell und dunkel gleich) */
+.mc-account-mark {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 11px;
+  background: #8E8E93;
+}
+
+.mc-account-mark::before {
+  content: "";
+  width: 26px;
+  height: 26px;
+  background: #FFFFFF;
+  -moz-context-properties: fill, stroke;
+  fill: transparent;
+  stroke: #000000;
+  mask: url("resource://mailcards/icons/envelope-fill.svg") center / contain no-repeat;
+}
+
+.mc-account-mark[data-kind="feed"]::before { mask-image: url("resource://mailcards/icons/rss.svg"); }
+.mc-account-mark[data-kind="news"]::before { mask-image: url("resource://mailcards/icons/newsletter.svg"); }
+.mc-account-mark[data-kind="chat"]::before { mask-image: url("resource://mailcards/icons/chat-fill.svg"); }
+.mc-account-mark[data-kind="local"]::before {
+  mask-image: url("resource://mailcards/icons/folder.svg");
+  fill: #000000;
+}
+
+.mc-account-names {
+  min-width: 0;
+}
+
+.mc-account-title,
+.mc-account-line {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.mc-account-title {
+  font-size: calc(20px * var(--mt-font-scale, 1));
+  font-weight: 600;
+  line-height: 1.25;
+  color: var(--mt-text);
+}
+
+.mc-account-line {
+  font-size: calc(13px * var(--mt-font-scale, 1));
+  line-height: 1.35;
+  color: var(--mt-text-secondary);
+}
+
+/* Kontoname als erste Zeile der Karte: Feld wie die übrigen, rechts daneben die Farbe */
+.mc-account-field {
+  gap: 8px !important;
+}
+
+.mc-account-field > .flex-no-grow {
+  /* (Thunderbird stellt die Beschriftung sonst über die Farbe) */
+  flex: none !important;
+  flex-direction: row !important;
+  align-items: center !important;
+}
+
+.mc-account-field > .flex-no-grow input[type="color"] {
+  inline-size: 44px !important;
+}
+
+/* Unterseiten: eine Karte, Zeilen 38 px mit Pfeil */
+.mc-account-pages {
+  margin: 12px 0;
+  border-radius: 12px;
+  overflow: clip;
+  background: color-mix(in srgb, var(--mt-text) 2.5%, var(--mt-window));
+}
+
+.mc-account-pages[hidden],
+.mc-account-line[hidden] {
+  display: none;
+}
+
+.mc-account-row {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  box-sizing: border-box;
+  min-height: calc(38px * var(--mt-font-scale, 1));
+  padding-inline: 16px;
+  color: var(--mt-text);
+  font-size: calc(13px * var(--mt-font-scale, 1));
+  cursor: default;
+  user-select: none;
+  outline: none;
+}
+
+.mc-account-row + .mc-account-row::before {
+  content: "";
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 16px 0;
+  border-top: var(--mt-hairline) solid var(--mt-pane-line);
+}
+
+.mc-account-row-name {
+  flex: 1;
+  min-width: 0;
+}
+
+.mc-account-row::after {
+  content: "";
+  flex: none;
+  width: 12px;
+  height: 12px;
+  background: url("resource://mailcards/icons/nav-right-12.svg") center / 12px no-repeat;
+  -moz-context-properties: fill, stroke;
+  fill: transparent;
+  stroke: var(--mt-text-tertiary);
+}
+
+.mc-account-row:dir(rtl)::after {
+  transform: scaleX(-1);
+}
+
+.mc-account-row:hover {
+  background: var(--mt-hover);
+}
+
+.mc-account-row:hover:active {
+  background: var(--mt-btn-press);
+}
+
+.mc-account-row:focus-visible {
+  outline: 2px solid AccentColor;
+  outline-offset: -2px;
+}
+
+.mc-account-row:first-child {
+  border-start-start-radius: 12px;
+  border-start-end-radius: 12px;
+}
+
+.mc-account-row:last-child {
+  border-end-start-radius: 12px;
+  border-end-end-radius: 12px;
+}
+
+/* „Set as Default“ und „Remove Account…“ unten rechts, Entfernen als graue Kapsel mit
+   roter Schrift statt roter Fläche mit Papierkorb */
+.mc-account-foot {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 12px;
+}
+
+.mc-account-foot > button {
+  margin: 0 !important;
+}
+
+.mc-account-foot > #deleteAccount {
+  border-color: transparent !important;
+  list-style-image: none !important;
+}
+
+.mc-account-foot > #deleteAccount .button-icon {
+  display: none !important;
+}
+
+.mc-account-foot > #deleteAccount:not([disabled]) {
+  background-color: var(--mt-control) !important;
+  color: var(--mt-red) !important;
+}
+
+.mc-account-foot > #deleteAccount:not([disabled]):hover {
+  background-color: var(--mt-control-hover) !important;
+}
+
+.mc-account-foot > #deleteAccount:not([disabled]):hover:active {
+  background-color: var(--mt-btn-press) !important;
+}
+
 /* Junk: zwei leere Trenner zwischen den Karten ergäben 48 statt 12 px Abstand
    (nur Trenner direkt hinter einer Karte; dünne vor Knopfzeilen bleiben) */
 #containerBox > div:has(> fieldset) + separator:not(.thin),
@@ -16627,10 +17159,6 @@ categories-box > .category,
   font-weight: 400 !important;
 }
 
-categories-box > .category:hover {
-  background: color-mix(in srgb, var(--mt-text) 5%, transparent) !important;
-}
-
 categories-box > .category[selected] {
   background: var(--mt-selected-unfocused) !important;
   font-weight: 500 !important;
@@ -16642,6 +17170,157 @@ addon-card .card,
   border-radius: 12px !important;
   background: color-mix(in srgb, var(--mt-text) 3.5%, var(--mt-window)) !important;
   box-shadow: none !important;
+}
+
+/* Eine Liste ohne „Enabled“/„Disabled“: ausgeschaltete Karten nicht blasser, das sagt der Schalter
+   (Thunderbird: 60 %) */
+addon-list[mc-one] addon-card > .addon.card {
+  opacity: 1 !important;
+}
+
+/* Themes als Kacheln wie Hell/Dunkel/Auto unter Appearance (E39): Vorschau 118 × 76, Abstand 26, Name darunter,
+   gewählt halbfett mit Ring 2,5 px in der Systemfarbe bei 2,5 px Abstand */
+addon-list[mc-tiles] > section[section] {
+  display: flex !important;
+  flex-flow: row wrap !important;
+  align-items: flex-start !important;
+  gap: 26px !important;
+  padding: 6px !important;
+}
+
+addon-list[mc-tiles] addon-card {
+  display: block !important;
+  width: 118px !important;
+}
+
+addon-list[mc-tiles] addon-card > .addon.card {
+  position: relative !important;
+  overflow: visible !important;
+  margin: 0 !important;
+  /* ESR 153: die Karte ist ein div mit eigenem Innenabstand */
+  padding: 0 !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  --card-padding: 0px !important;
+  --card-padding-block: 0px !important;
+  --card-padding-block-end: 0px !important;
+  --card-padding-inline: 0px !important;
+  --card-cover-image-padding: 0px !important;
+  --card-gap-article: 8px !important;
+}
+
+addon-list[mc-tiles] theme-preview {
+  display: block !important;
+  width: 118px !important;
+  height: 76px !important;
+  border-radius: 8px !important;
+  outline-offset: 2.5px !important;
+  cursor: pointer;
+}
+
+addon-list[mc-tiles] .card[active="true"] theme-preview {
+  outline: 2.5px solid AccentColor !important;
+}
+
+addon-list[mc-tiles] .card:not([active="true"]) theme-preview {
+  outline: none !important;
+}
+
+addon-list[mc-tiles] theme-preview:focus-visible {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--mt-accent) 40%, transparent) !important;
+}
+
+addon-list[mc-tiles] .card[active="true"] theme-preview:focus-visible {
+  box-shadow: 0 0 0 8px color-mix(in srgb, var(--mt-accent) 40%, transparent) !important;
+}
+
+addon-list[mc-tiles] addon-card .card-heading-image,
+addon-list[mc-tiles] .mc-theme-blank {
+  display: block;
+  width: 118px !important;
+  height: 76px !important;
+  aspect-ratio: auto !important;
+  object-fit: cover !important;
+  margin: 0 !important;
+  border-radius: 8px !important;
+  box-shadow: var(--mt-pict-edge) !important;
+}
+
+/* ESR 153: der Rahmen ums Bild ist unserer (themeTile), der Abstand zum Namen kommt sonst von der moz-card */
+addon-list[mc-tiles] theme-preview[mc-own] {
+  margin-bottom: 8px !important;
+}
+
+addon-list[mc-tiles] .mc-theme-blank {
+  /* dieselbe feine Kante wie die Vorschaubilder */
+  --mt-pict-edge: 0 0 0 .5px rgba(0, 0, 0, .18), 0 1px 2px rgba(0, 0, 0, .08);
+  background: linear-gradient(var(--mc-frame, var(--mt-control)) 0 18px,
+    var(--mc-toolbar, color-mix(in srgb, var(--mt-text) 3.5%, var(--mt-window))) 18px);
+}
+
+@media (prefers-color-scheme: dark) {
+  addon-list[mc-tiles] .mc-theme-blank {
+    --mt-pict-edge: 0 0 0 .5px rgba(255, 255, 255, .18);
+  }
+}
+
+/* ohne Vorschaubild versteckt ESR 153 das img nur mit hidden – display oben höbe das auf */
+addon-list[mc-tiles] addon-card .card-heading-image[hidden],
+addon-list[mc-tiles] theme-preview:has(img:not([hidden])) > .mc-theme-blank {
+  display: none !important;
+}
+
+addon-list[mc-tiles] .addon-card-collapsed {
+  display: block !important;
+}
+
+addon-list[mc-tiles] addon-card .card-contents {
+  width: 118px !important;
+  margin: 0 !important;
+}
+
+addon-list[mc-tiles] .addon-name-container {
+  margin: 0 !important;
+}
+
+addon-list[mc-tiles] :is(.addon-name-container > :not(.addon-name, .more-options-button), .addon-description,
+  .card-heading-icon, .native-theme-checkbox-list) {
+  display: none !important;
+}
+
+addon-list[mc-tiles] addon-card .addon-name {
+  flex: 1;
+  min-width: 0;
+  margin: 0 !important;
+  overflow: hidden;
+  text-align: center;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: calc(13px * var(--mt-font-scale, 1)) !important;
+  font-weight: 400 !important;
+  line-height: 18px !important;
+}
+
+addon-list[mc-tiles] addon-card .card[active="true"] .addon-name {
+  font-weight: 600 !important;
+}
+
+addon-list[mc-tiles] addon-card .addon-name-link {
+  color: var(--mt-text) !important;
+}
+
+/* „…“ in der oberen rechten Ecke: beim Überfahren, bei Tastaturfokus und bei offenem Menü, bei Dichte Touch immer */
+addon-list[mc-tiles] addon-card .more-options-button {
+  position: absolute !important;
+  top: 3px;
+  right: 3px;
+  opacity: 0;
+}
+
+addon-list[mc-tiles] addon-card:is(:hover, :has(:focus-visible), [panelopen]) .more-options-button,
+addon-list[mc-tiles][mc-touch] addon-card .more-options-button,
+:root[uidensity="touch"] addon-list[mc-tiles] addon-card .more-options-button {
+  opacity: 1;
 }
 
 /* Vorschau der Themes wie die Bilder der Darstellung in den Einstellungen:
@@ -17423,7 +18102,7 @@ addon-card .addon-inline-options {
   opacity: 0.4 !important;
 }
 
-#composeToolbar2 > toolbarbutton:hover .toolbarbutton-menubutton-dropmarker {
+#composeToolbar2 > toolbarbutton:is(:hover, :focus-visible, :has(:focus-visible)) .toolbarbutton-menubutton-dropmarker {
   background-image: none !important;
 }
 
@@ -18107,6 +18786,27 @@ addon-card .addon-inline-options {
   background-color: var(--mt-cap-press) !important;
   box-shadow: var(--mt-btn-press-in) !important;
   translate: none !important;
+}
+
+/* Tastaturfokus wie in der Mail-Symbolleiste (WFuWg): Ring innen auf der Fläche unter der Maus; beim
+   geteilten Knopf auf der linken bzw. rechten Hälfte. Senden und „Später senden“ bleiben außen vor
+   (ein Ring in der Systemfarbe wäre auf ihrer Fläche nicht zu sehen) */
+#composeToolbar2 > toolbarbutton:not(#button-send, #mcSendLater):focus-visible,
+#composeToolbar2 > toolbarbutton > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):focus-visible {
+  outline: none !important;
+}
+
+#composeToolbar2 > toolbarbutton:not([is="toolbarbutton-menu-button"], #button-send, #mcSendLater):focus-visible::after,
+#composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"]:is(:focus-visible, :has(> .toolbarbutton-menubutton-button:focus-visible)) > .toolbarbutton-menubutton-button::after,
+#composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"] > .toolbarbutton-menubutton-dropmarker:focus-visible::after {
+  opacity: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+#composeToolbar2 > toolbarbutton:not([is="toolbarbutton-menu-button"], #button-send, #mcSendLater):focus-visible:not(:hover)::after,
+#composeToolbar2 > toolbarbutton[is="toolbarbutton-menu-button"]:focus-visible:not(:hover) > .toolbarbutton-menubutton-button::after {
+  background-color: transparent !important;
 }
 
 #composeToolbar2 > #button-send {
@@ -21782,10 +22482,6 @@ button:not(.icon-only, .tree-button-more, .twisty, .button-flat, [is="tree-view-
   align-items: center !important;
 }
 
-#accounttree li > .container:hover {
-  background: color-mix(in srgb, var(--mt-text) 5%, transparent) !important;
-}
-
 #accounttree li.selected > .container {
   background: var(--mt-selected-unfocused) !important;
   font-weight: 600 !important;
@@ -22610,6 +23306,12 @@ dialog.account-hub-dialog .form-selection {
   box-shadow: none !important;
 }
 
+/* Titel „Incoming“, „Outgoing“, „All servers“ in der Karte ohne Thunderbirds
+   blaues Band, nur die Schrift (Innenabstand und damit linke Kante bleiben) */
+dialog.account-hub-dialog .form-selection .config-header {
+  background: transparent !important;
+}
+
 dialog.account-hub-dialog account-hub-radio-card-large[aria-checked="true"] {
   --mc-card-ring: var(--mt-accent);
 }
@@ -22772,7 +23474,8 @@ dialog.account-hub-dialog button.account-hub-option-button:focus:not(:focus-visi
 /* Abschnittstitel in Menüs (z. B. Darstellungsmenü im Adressbuch) */
 menucaption.mc-caption,
 menupopup menucaption {
-  padding: 6px 12px 2px !important;
+  padding-block: 6px 2px !important;
+  padding-inline: var(--mc-caption-inset, 12px) 12px !important;
   font-size: calc(11px * var(--mt-font-scale, 1)) !important;
   font-weight: 600 !important;
   color: var(--mt-text-tertiary) !important;
@@ -23049,6 +23752,32 @@ menupopup menucaption {
 
 #unifiedToolbarContent > li[item-id="create-contact"]:has(button:hover:active:not([disabled]))::after {
   background-color: var(--mt-cap-press) !important;
+}
+
+/* Tastaturfokus wie in der Mail-Symbolleiste (WFuWg): Ring innen auf ::after */
+#unifiedToolbarContent > li:is(
+  [item-id="create-contact"], [item-id="create-address-book"], [item-id="create-list"],
+  [item-id="new-event"], [item-id="new-task"]
+) button:focus-visible {
+  outline: none !important;
+}
+
+#unifiedToolbarContent > li:is(
+  [item-id="create-contact"], [item-id="create-address-book"], [item-id="create-list"],
+  [item-id="new-event"], [item-id="new-task"]
+):has(button:focus-visible)::after {
+  opacity: 1 !important;
+  z-index: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+#unifiedToolbarContent > li[item-id="create-contact"]:has(button:focus-visible)::after {
+  z-index: -1 !important;
+}
+
+#unifiedToolbarContent > li[item-id="create-contact"]:has(button:focus-visible:not(:hover))::after {
+  background-color: transparent !important;
 }
 
 /* Kapseln: „Neuer Kontakt“ allein; „Neues Adressbuch | Neue Liste“ und
@@ -23498,6 +24227,17 @@ menupopup menucaption {
   width: calc(100% - 6px) !important;
 }
 
+/* Tastaturfokus wie in der Mail-Symbolleiste (WFuWg) */
+#chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts, #chat-status-selector):focus-visible {
+  outline: none !important;
+}
+
+#chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts, #chat-status-selector):focus-visible::after {
+  opacity: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
 #chat-toolbar > :is(#button-add-buddy, #button-join-chat, #button-chat-accounts):not([disabled]):hover::after,
 #chat-toolbar > #chat-status-selector:not(:has(> #statusTypeIcon[disabled])):hover::after {
   opacity: 1 !important;
@@ -23604,8 +24344,8 @@ menupopup menucaption {
    durchscheinender Hintergrund, 13-px-Schrift, Zeilen 22 px, 5 px Einzug,
    markierte Zeile in Akzentfarbe mit weißer Schrift, Ecken 6 px. Eine
    Textkante wie in allen Menüs: keine Symbole vor den Einträgen, der Text
-   steht 15 px vom Rand (5 px Einzug + 10 px), das Häkchen eingeschalteter
-   Einträge links davor im Rand */
+   steht 15 px vom Rand (5 px Einzug + 10 px), in Ansichten mit Häkchen
+   30,5 px mit der Häkchenspalte davor */
 #appMenu-popup {
   appearance: auto !important;
   -moz-default-appearance: menupopup !important;
@@ -23654,20 +24394,30 @@ menupopup menucaption {
   padding-inline-start: 0 !important;
 }
 
-/* Häkchen (Ansicht → Layout, Symbolleisten, Ordner, Vorschauzeilen) links
-   vor der Textkante im Rand wie in den übrigen Menüs, Feld 9 px und 1 px
-   Luft; ausgeschaltet bleibt das Feld leer, der Text springt nicht */
+/* Ansichten mit Häkchen (Layout, Symbolleisten, Ordner, Vorschauzeilen) mit
+   derselben Häkchenspalte wie die übrigen Menüs: aller Text 15,5 px weiter
+   rechts, Häkchen davor; ausgeschaltet bleibt die Spalte leer, der Text
+   springt nicht */
+#appMenu-popup panelview:has(.subviewbutton:is([type="checkbox"], [type="radio"]):not([hidden], .toolbaritem-combined-buttons > *))
+  :is(.subviewbutton, .subview-subheader):not(.toolbaritem-combined-buttons > *, .subviewbutton-back) {
+  padding-inline-start: calc(10px + var(--mt-menu-check-col)) !important;
+}
+
 #appMenu-popup .subviewbutton:is([type="checkbox"], [type="radio"]):not(.toolbaritem-combined-buttons > *) > .toolbarbutton-icon {
   box-sizing: border-box !important;
-  width: var(--mt-menu-check-size) !important;
+  width: var(--mt-menu-check-w) !important;
   min-width: 0 !important;
-  height: var(--mt-menu-check-size) !important;
+  height: var(--mt-menu-check-h) !important;
   padding: 0 !important;
   margin-block: 0 !important;
-  margin-inline: calc(-1 * (var(--mt-menu-check-size) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
-  fill: transparent !important;
-  fill-opacity: 0 !important;
+  margin-inline: calc(-1 * (var(--mt-menu-check-w) + var(--mt-menu-check-gap))) var(--mt-menu-check-gap) !important;
+  list-style-image: none !important;
+  -moz-context-properties: stroke !important;
   stroke: currentColor !important;
+}
+
+#appMenu-popup .subviewbutton:is([type="checkbox"], [type="radio"])[checked]:not(.toolbaritem-combined-buttons > *) > .toolbarbutton-icon {
+  background: url("resource://mailcards/icons/menu-check.svg") center / 100% 100% no-repeat !important;
 }
 
 /* Thundermail-Zeile: eine Zeile wie die übrigen (ohne fetten Namen), ihre
@@ -26508,8 +27258,7 @@ notification-message toolbarbutton.notification-button > .toolbarbutton-menubutt
    Tastaturfokus: sichtbarer Ring in Akzentfarbe – auch dort, wo das Theme
    den Standardring oben entfernt (nur bei Tastaturbedienung, :focus-visible)
    --------------------------------------------------------------------------- */
-:is(#mcTodayToggle,
-    calendar-month-day-box > .mc-more,
+:is(calendar-month-day-box > .mc-more,
     #editContactForm .add-property-button, .im-placeholder-screen button,
     #appMenu-uiDensity-controls > .subviewbutton):focus-visible,
 #mcQuickPanel :is(button, select, .mc-qc-summary, .mc-qc-calsel, .mc-qc-link):focus-visible,
@@ -27695,7 +28444,9 @@ datepicker[mc-inline] > menulist {
 /* Endzeit: Auswahlliste mit Dauer unter der Uhrzeit des Endes – Uhrzeit,
    daneben grau die Dauer (linksbündig wie eine zweite Spalte), Häkchen bei
    der aktuellen (dünn und grau). Das Termin-Fenster lässt per CSP nur
-   chrome:-Bilder zu, daher Thunderbirds Haken statt des eigenen */
+   chrome:-Bilder zu, daher Thunderbirds Haken statt des eigenen. Die Liste hat
+   ihre eigene Vorlage und nicht die Häkchenspalte der übrigen Menüs: Häkchen
+   9 px, 1 px vor der Uhrzeit, mit und ohne Häkchen dieselbe Textkante */
 .mc-end-list > menuitem > .menu-text {
   flex: none !important;
   font-variant-numeric: tabular-nums;
@@ -27712,12 +28463,20 @@ datepicker[mc-inline] > menulist {
   color: inherit !important;
 }
 
+.mc-end-list > menuitem > .menu-icon {
+  display: flex !important;
+  box-sizing: border-box !important;
+  width: 9px !important;
+  min-width: 0 !important;
+  height: 9px !important;
+  padding: 0 !important;
+  margin-block: 0 !important;
+  margin-inline: -10px 1px !important;
+  align-self: center !important;
+}
+
 .mc-end-list > menuitem[checked="true"] > .menu-icon {
   content: url("chrome://global/skin/icons/check.svg") !important;
-  box-sizing: border-box !important;
-  width: 16px !important;
-  height: 16px !important;
-  padding: 3px !important;
   -moz-context-properties: fill !important;
   fill: var(--mt-text-secondary) !important;
 }
@@ -27855,7 +28614,7 @@ datepicker[mc-inline] > menulist {
   }
 
   :is(#unifiedToolbarContent li button, #mcListHeader .mc-lh-tools, #task-actions-toolbar, #mcTodayToggle,
-      input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, search-bar, global-search-bar, menulist) {
+      input:not([type="checkbox"], [type="radio"], [type="range"]), textarea, menulist) {
     border: 1px solid ButtonText !important;
   }
 
@@ -27870,6 +28629,24 @@ datepicker[mc-inline] > menulist {
   :is(.mc-tc-state, :is(menuitem.mc-stage-0, menuitem.mc-stage-1, menuitem.mc-stage-2, menuitem.mc-stage-3) > :is(.menu-text, .menu-iconic-text))::before {
     forced-color-adjust: none;
     --mt-text-secondary: ButtonText;
+  }
+
+  /* Minikalender (WzzhA): Monat und Jahr ohne Rahmen (sie sind Eingabefelder und bekamen sonst den von oben);
+     heute als Kreis in der Auswahlfarbe ohne das Feld, das Windows hinter den Text legt */
+  :is(#calMinimonth, #today-minimonth, #from-minimonth, #to-minimonth) :is(.minimonth-month-name, .minimonth-year-name) {
+    border: none !important;
+  }
+
+  :is(#calMinimonth, #today-minimonth, #from-minimonth, #to-minimonth) td.minimonth-day[today] {
+    forced-color-adjust: none;
+    --mc-day-fill: Highlight;
+    color: HighlightText !important;
+  }
+
+  /* Suchfeld: genau ein Rahmen, der runde des Feldes (Regel für input oben) – search-bar und global-search-bar
+     stehen dort nicht (außen eckig), die Lupe bekommt keinen */
+  form > button#search-button {
+    border: none !important;
   }
 }
 
@@ -28380,6 +29157,31 @@ datepicker[mc-inline] > menulist {
 }
 
 #task-actions-markcompleted { --mc-ta-icon: url("resource://mailcards/icons/task-done.svg"); }
+
+/* Tastaturfokus wie in der Mail-Symbolleiste (WFuWg): Ring innen auf ::after */
+:root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:focus-visible,
+:root[mc-tab="tasks"] #task-actions-markcompleted > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):focus-visible {
+  outline: none !important;
+}
+
+:root[mc-tab="tasks"] #task-actions-toolbar > toolbarbutton:not(#task-actions-markcompleted):focus-visible::after {
+  opacity: 1 !important;
+  outline: var(--mt-cap-focus) !important;
+  outline-offset: -2px !important;
+}
+
+/* (geteilter Knopf: innerer Schatten an der Innenkante des durchsichtigen Rands, also genau auf Kreis bzw. Oval) */
+:root:root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted:focus-visible > .toolbarbutton-menubutton-button,
+:root:root[mc-tab="tasks"] #task-actions-toolbar > #task-actions-markcompleted > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):focus-visible {
+  box-shadow: inset 0 0 0 2px var(--mt-cap-focus-color) !important;
+}
+
+@media (forced-colors: active) {
+  :root[mc-tab="tasks"] #task-actions-markcompleted:focus-visible > .toolbarbutton-menubutton-button,
+  :root[mc-tab="tasks"] #task-actions-markcompleted > :is(.toolbarbutton-menubutton-button, .toolbarbutton-menubutton-dropmarker):focus-visible {
+    forced-color-adjust: none;
+  }
+}
 
 /* Knöpfe mit nur einem Symbol: Kreis 38 px mitten im 40er Platz */
 :root[mc-tab="tasks"] #task-actions-toolbar > :is(#mcTaskOpenWindow, #mcTaskMore) {

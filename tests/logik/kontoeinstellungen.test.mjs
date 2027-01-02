@@ -7,7 +7,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { lade } from "./lader.mjs";
 
-const { accountPageReload, embeddedAccountPage, accountManagerVia, accountPageFreshen, context } = lade();
+const { accountPageReload, embeddedAccountPage, accountManagerVia, accountPageFreshen, accountSummary, openAccountPage, context } = lade();
 
 // gezeigte Seite: Konto X, erste Seite, Formular mit dem Stand beim Laden
 function seite(store) {
@@ -186,4 +186,49 @@ test("Kontoeinstellungen: ohne eingebettete Seite bleibt Thunderbirds Weg", () =
   via("am-server", "Y");
   assert.deepEqual(orig, [["am-server", "Y"]]);
   assert.equal(typeof via.__mcOrig, "function");
+});
+
+// Kontoseite: Kopf und Wege zu den Unterseiten
+test("Kopf der Kontoseite: Adresse, ohne Mail die Art des Kontos, „Lokale Ordner“ ohne zweite Zeile", () => {
+  const kopf = o => ({ ...accountSummary(o) });
+  assert.deepEqual(kopf({ type: "imap", email: "a@example.invalid", user: "a" }), { kind: "mail", line: "a@example.invalid" });
+  assert.deepEqual(kopf({ type: "pop3", email: undefined, user: "a" }), { kind: "mail", line: "a" });
+  assert.deepEqual(kopf({ type: "rss", user: "nobody" }), { kind: "feed", line: "Feeds" });
+  assert.deepEqual(kopf({ type: "nntp", email: "a@example.invalid" }), { kind: "news", line: "Newsgroups" });
+  assert.deepEqual(kopf({ type: "im", protocol: "IRC" }), { kind: "chat", line: "IRC" });
+  assert.deepEqual(kopf({ type: "im" }), { kind: "chat", line: "Chat" });
+  assert.deepEqual(kopf({ type: "none", user: "nobody" }), { kind: "local", line: "" });
+});
+
+// Kontenbaum wie Thunderbirds: rows enthält die Unterseiten nur bei aufgeklapptem Konto
+function baum() {
+  const konto = (key, zu) => {
+    const kinder = ["am-server.xhtml", "am-copies.xhtml"].map(page => ({ page, getAttribute: () => page }));
+    const klassen = new Set(zu ? ["collapsed"] : []);
+    return { key, kinder, _account: { key }, classList: { contains: k => klassen.has(k) }, auf: () => klassen.delete("collapsed"), querySelectorAll: () => kinder };
+  };
+  const tree = {
+    children: [konto("account1", false), konto("account2", true), { id: "smtp", classList: { contains: () => false }, querySelectorAll: () => [] }],
+    selectedIndex: 0,
+    get rows() {
+      return this.children.flatMap(l => [l, ...(l.classList.contains("collapsed") ? [] : l.querySelectorAll())]);
+    },
+    expandRow: l => l.auf(),
+  };
+  return { tree, aw: { document: { getElementById: () => tree } } };
+}
+
+test("Unterseite öffnen: klappt das Konto auf und wählt die Seite dieses Kontos, Unbekanntes ändert nichts", () => {
+  const { tree, aw } = baum();
+  assert.equal(openAccountPage(aw, "account2", "am-copies.xhtml"), true);
+  assert.equal(tree.rows[tree.selectedIndex], tree.children[1].kinder[1]);
+  assert.equal(openAccountPage(aw, "account1"), true);
+  assert.equal(tree.selectedIndex, 0);
+  assert.equal(openAccountPage(aw, "smtp"), true);
+  assert.equal(tree.rows[tree.selectedIndex].id, "smtp");
+  const vorher = tree.selectedIndex;
+  assert.equal(openAccountPage(aw, "account1", "am-e2e.xhtml"), false);
+  assert.equal(openAccountPage(aw, "account9"), false);
+  assert.equal(openAccountPage({}, "account1"), false);
+  assert.equal(tree.selectedIndex, vorher);
 });

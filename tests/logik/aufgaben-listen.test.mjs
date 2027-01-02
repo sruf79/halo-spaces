@@ -301,7 +301,8 @@ test("Link in einer Aufgabe: Webseiten im Standardbrowser, alles andere (oder oh
 
 test("Schrift im Aufgabenfenster: einmal gelesen, in jedes Fenster eine eigene Kopie; nach einem Fehler neuer Versuch", async () => {
   const { context } = lade();
-  const gib = offen(context, "addTaskWindowFont");
+  context.Cu = { cloneInto: daten => daten.slice(0) };
+  const gib = offen(context, "addDocumentFont");
   let geht = false, gelesen = 0;
   const dateien = [];
   const main = { fetch: async url => {

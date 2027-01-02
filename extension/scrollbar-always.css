@@ -1,4 +1,5 @@
-/* Am Mac „Scrollbalken einblenden: Immer“ (Maintainer 19.12.2026): die flache
+/* Mac „Scrollbalken einblenden: Immer“ (Maintainer 19.12.2026), Windows und
+   Linux „immer anzeigen“: die flache
    Leiste aus scrollbar.css bleibt stehen, Griff und leise Spur, und nimmt
    Klicks an. Sie bleibt über dem Inhalt, nichts verschiebt sich. Geladen als
    Agent-Stilblatt nur bei dieser Systemeinstellung (oberflaeche.js). */

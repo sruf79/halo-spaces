@@ -162,7 +162,7 @@ test("Laden der Reihe nach: unsichtbar zwei, sichtbar vier zugleich; ein fertige
     assert.equal(geladen.length, frei + 1);
     // Höchstzeit je Karte
     assert.equal(uhr.filter(z => z.ms === 500).length, frei + 1);
-    uhr[1].fn();
+    uhr.filter(z => z.ms === 500)[1].fn();
     assert.equal(geladen.length, frei + 2);
   }
 });

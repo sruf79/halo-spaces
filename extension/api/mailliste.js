@@ -502,6 +502,31 @@ function outboxStep(state, keys, now, failed = false) {
   return { seen, shown, wait: shown || !seen.size ? 0 : OUTBOX_STUCK_MS - age };
 }
 
+// Zahl der Ungelesenen für ein zugeklapptes Konto (root = oberster Ordner): alle Ordner samt Unterordnern, ohne
+// Papierkorb und Junk (mit allem darunter) und ohne Suchordner, deren Mails schon in den echten Ordnern zählen.
+// Thunderbirds eigene Summe (getNumUnread(true)) zählt Papierkorb und Junk mit.
+// Bei Gmail liegt jede Mail eines Labels zusätzlich in „[Gmail]/All Mail“: dort gilt nicht die Summe, sondern die größte
+// Zahl eines einzelnen Ordners. Das ist „All Mail“, außer es ist noch nicht abgeglichen (dann z. B. der Posteingang);
+// ohne diesen Ordner (in Gmail für IMAP ausgeblendet) bleibt es bei der Summe
+function accountUnread(root) {
+  const { Trash, Junk, Virtual, Archive } = Ci.nsMsgFolderFlags;
+  const counts = [];
+  let allMail = false;
+  const walk = parent => {
+    for (const f of parent.subFolders) {
+      if (f.getFlag(Trash) || f.getFlag(Junk) || f.getFlag(Virtual)) {
+        continue;
+      }
+      counts.push(Math.max(0, f.getNumUnread(false)));
+      allMail ||= f.getFlag(Archive) && /^\[(Gmail|Google Mail)\]$/.test(parent.name || "") &&
+        /^imap:\/\/[^/]*@?imap\.(gmail|googlemail)\.com\//i.test(f.URI);
+      walk(f);
+    }
+  };
+  walk(root);
+  return allMail ? Math.max(0, ...counts) : counts.reduce((sum, n) => sum + n, 0);
+}
+
 // Liste der eingeklappten Abschnitte nach dem Umschalten von `mode`: war er eingeklappt, fällt er heraus, sonst kommt er dazu
 function collapsedModesToggled(collapsed, mode, wasCollapsed) {
   const zu = collapsed.filter(m => m != mode);
@@ -3454,6 +3479,9 @@ class EnhancerMailliste {
     Card.prototype.fillRow = fill;
 
     const density = async function (...args) {
+      // unter Linux vorweg: fontScale() berichtigt dort die Standardgröße, mit der Thunderbird gleich rechnet. Danach
+      // gerufen, galten für Thunderbirds Höhe und den Ausgleich unten zwei Größen (Karte 66 statt 72 px)
+      const linuxPx = Services.appinfo.OS == "Linux" ? linuxListFont() : 0;
       await reg.density.apply(this, args);
       // bei jedem Aufruf neu: die Zeilenzahl lässt sich im Betrieb ändern
       const extra = enhancer.previewLines ? enhancer.previewLines * 16 + 10 : 0;
@@ -3462,7 +3490,13 @@ class EnhancerMailliste {
       // die ganze Karte wächst deshalb mit diesem Faktor
       const scale = fontScale();
       let base = Card.ROW_HEIGHT;
-      if (scale != 1) {
+      if (linuxPx) {
+        const fit = linuxRowHeights({ card: base, row: TableRow?.ROW_HEIGHT || 0, rowCount: this.rowCount || 2, size: linuxPx, scale });
+        base = fit.card;
+        if (TableRow) {
+          TableRow.ROW_HEIGHT = fit.row;
+        }
+      } else if (scale != 1) {
         try {
           const { UIFontSize } = ChromeUtils.importESModule("resource:///modules/UIFontSize.sys.mjs");
           base -= Math.round(1.5 * (this.rowCount || 2) * (UIFontSize.size - UIFontSize.osValue));
@@ -4040,8 +4074,8 @@ class EnhancerMailliste {
     };
     // Abschnittstitel („Favourites“, „Tags“, „Unread Folders“ …) lassen sich
     // einklappen wie die Konten (Maintainer 17.11.2026: „Bezüglich 1 und 2
-    // folge ich deiner Empfehlung“): derselbe Pfeil links vom Titel, nur beim
-    // Überfahren sichtbar; der Zustand bleibt über Neustarts. Eigenes Merkmal
+    // folge ich deiner Empfehlung“): derselbe Pfeil rechts in der Titelzeile, nur
+    // beim Überfahren und mit Tastaturfokus sichtbar; der Zustand bleibt über Neustarts. Eigenes Merkmal
     // statt Thunderbirds Klasse „collapsed“ – die sucht an jedem eingeklappten
     // Vorfahren Ordner-Methoden (updateNewMessages), die der Abschnitt nicht hat
     const COLLAPSED_PREF = "extensions.mailcards.collapsedFolderModes";
@@ -4087,6 +4121,37 @@ class EnhancerMailliste {
       }
     };
     tree.addEventListener("click", onModeClick);
+    // „On My Mac“ ist kein Ordner: ein Klick auf Titel oder Pfeil klappt auf und zu statt zu wählen. In der
+    // Einfangphase, sonst wählt Thunderbird die Zeile (bzw. klappt beim Doppelklick noch einmal)
+    const onLocalClick = event => {
+      const li = event.target.closest?.(".container")?.parentElement;
+      if (event.button != 0 || li?.dataset.serverType != "none" || !li.classList.contains("children") ||
+          li.parentElement?.parentElement?.dataset.mode != "all") {
+        return;
+      }
+      event.preventDefault();
+      event.stopPropagation();
+      if (li.classList.contains("collapsed")) {
+        tree.expandRow(li);
+      } else {
+        tree.collapseRow(li);
+      }
+      if (doc.activeElement != tree) {
+        tree.focus();
+      }
+    };
+    tree.addEventListener("click", onLocalClick, true);
+    // Zahl am zugeklappten Konto (accountUnread); Thunderbird ruft updateUnreadMessageCount bei jeder geänderten Zahl
+    // und beim Auf- und Zuklappen. Beim Anlegen der Zeile setzt es seine eigene Summe, darum auch gleich hier
+    const accountCount = li => {
+      if (!Object.hasOwn(li, "updateUnreadMessageCount")) {
+        li.updateUnreadMessageCount = function () {
+          const root = this.classList.contains("collapsed") && MailServices.folderLookup.getFolderForURL(this.uri);
+          this.unreadCount = root ? accountUnread(root) : 0;
+        };
+      }
+      li.updateUnreadMessageCount();
+    };
     // Taste auf dem Pfeil selbst (vor Thunderbirds Listentasten, in der Einfangphase).
     // Entf und Rücktaste bricht hookStrayDelete ab (implementation.js, STRAY_DELETE_ZONES)
     const onModeKey = event => {
@@ -4128,6 +4193,15 @@ class EnhancerMailliste {
         tree.updateSelection(target);
       }
     };
+    // „All Inboxes“/„All Sent“ (data-mc-noexpand): Pfeil rechts/links klappt dort nichts auf
+    const onNoExpandKey = event => {
+      if (tree.contains(event.target) && (event.key == "ArrowRight" || event.key == "ArrowLeft") && !event.altKey &&
+          tree.selectedRow?.hasAttribute("data-mc-noexpand")) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+    };
+    win.addEventListener("keydown", onNoExpandKey, true);
     win.addEventListener("keydown", onSideKey, true);
     // Pfeiltasten überspringen die Zeilen eingeklappter Abschnitte wie bei
     // eingeklappten Konten und ausgeblendete Zeilen (die gewählte Zeile bleibt erreichbar)
@@ -4164,7 +4238,12 @@ class EnhancerMailliste {
         const own = modeName ? null : [...tree.querySelectorAll(
           ':scope > li[data-mode="mc-fav"] > ul > li:not([data-mc-idle]), :scope > li[data-mode="smart"] > ul > li[data-mc-outbox]:not([data-mc-idle])')]
           .find(r => r.uri == uri && !r.hasAttribute("data-mc-hide"));
-        return own || orig.call(this, folderOrURI, modeName);
+        const found = own || orig.call(this, folderOrURI, modeName);
+        // nicht in eine verborgene Unterzeile von „All Inboxes“/„All Sent“ führen: die Zeile des Kontos zeigen
+        if (!modeName && found?.parentElement?.closest("li[data-mc-noexpand]")) {
+          return orig.call(this, folderOrURI, "all") || found;
+        }
+        return found;
       };
     }
     // Warndreieck statt der Statusleiste (Zustand aus KontoStatus, kontostatus.js): an jeder Zeile, die für ein Konto
@@ -4272,6 +4351,36 @@ class EnhancerMailliste {
       quotaTimer = win.setTimeout(() => KontoStatus.kontingentLesen(win.gFolder), 1500);
     };
     win.addEventListener("folderURIChanged", onQuotaFolder);
+    // Steht die Auswahl in einer verborgenen Unterzeile (beim Beenden dort gewählt, Aktualisierung mit offenen
+    // Zeilen), ist der Sammelordner gewählt. Thunderbird merkt sich nur die Adresse und stellt ein im Konto
+    // gewähltes Postfach in derselben Unterzeile wieder her: das merken wir uns und wählen dann die Kontozeile
+    const ACCOUNT_ROW_PREF = "extensions.mailcards.folderInAccount";
+    const noteAccountRow = () => {
+      const row = tree.selectedRow;
+      if (row && !row.parentElement?.closest("li[data-mc-noexpand]")) {
+        Services.prefs.setStringPref(ACCOUNT_ROW_PREF, row.closest('li[data-mode="all"]') ? row.uri : "");
+      }
+    };
+    const leaveHiddenRow = () => {
+      const row = tree.selectedRow;
+      const parent = row?.parentElement?.closest("li[data-mc-noexpand]");
+      if (!parent) {
+        return;
+      }
+      const own = row.uri == Services.prefs.getStringPref(ACCOUNT_ROW_PREF, "") && pane?.__mcRowFor?.call(pane, row.uri, "all");
+      if (own) {
+        win.ensureFolderTreeRowIsVisible?.(own);
+      }
+      tree.updateSelection(own || parent);
+    };
+    // (erst nach Thunderbirds eigenem Hörer umwählen)
+    const onRowSelect = () => {
+      noteAccountRow();
+      if (tree.selectedRow?.parentElement?.closest("li[data-mc-noexpand]")) {
+        win.setTimeout(() => !stopped && leaveHiddenRow(), 0);
+      }
+    };
+    tree.addEventListener("select", onRowSelect);
     const apply = () => {
       try {
         scheduledRow();
@@ -4316,6 +4425,9 @@ class EnhancerMailliste {
         try {
           folder = MailServices.folderLookup.getFolderForURL(li.uri);
         } catch {} // gewollt: Zeile ohne gültigen Ordner, dann ohne Ordnerdaten
+        if (li.hasAttribute("data-server-type")) {
+          accountCount(li);
+        }
         const label = li.querySelector(":scope > .container .name");
         const topLevel = li.parentElement?.parentElement === modeLi;
         // der Suchordner ist nur Mittel zum Zweck – nie in der Ordnerliste;
@@ -4348,11 +4460,15 @@ class EnhancerMailliste {
             continue;
           }
           if (topLevel) {
+            // Sammelordner der Favoriten nicht aufklappbar (designer 29.12.2026): Inbox und Sent jedes Kontos
+            // stehen im Konto. Ohne „Alle Ordner“ sind die Unterzeilen der einzige Weg dorthin, dann bleiben sie
+            setAttr(li, "data-mc-noexpand", allShown);
             const type = li.dataset.folderType;
             setAttr(li, "data-mc-hide", allShown && type != "inbox" && type != "sent");
             if (type == "inbox") setText(label, L.allInboxes);
             if (type == "sent") setText(label, L.allSent);
           } else {
+            setAttr(li, "data-mc-hide", !!li.parentElement?.closest("li[data-mc-noexpand]"));
             // nur das Postfach je Konto direkt unter „Alle Eingänge“/„Alle
             // gesendeten“ heißt wie das Konto – tiefere Zeilen (Unterordner)
             // und Ordner unter den Kontozeilen behalten ihren eigenen Namen
@@ -4436,6 +4552,7 @@ class EnhancerMailliste {
       } catch (e) {
         log("warn rows error", e);
       }
+      leaveHiddenRow();
     };
 
     // stopped: aufgeräumt – ein danach noch fälliger Bildwechsel (Änderung kurz vor dem Ausschalten) darf den
@@ -4629,6 +4746,13 @@ class EnhancerMailliste {
         }
       }
       tree.removeEventListener("click", onModeClick);
+      tree.removeEventListener("click", onLocalClick, true);
+      for (const li of tree.querySelectorAll("li[data-server-type]")) {
+        if (Object.hasOwn(li, "updateUnreadMessageCount")) {
+          delete li.updateUnreadMessageCount;
+          li.updateUnreadMessageCount(); // wieder Thunderbirds eigene Summe
+        }
+      }
       tree.removeEventListener("select", onFavLeave);
       tree.removeEventListener("keydown", onModeKey, true);
       win.removeEventListener("keydown", onSideKey, true);
@@ -4647,6 +4771,8 @@ class EnhancerMailliste {
         li.removeAttribute("mc-quota-hint");
         li.querySelector(":scope > .container")?.removeAttribute("title");
       }
+      win.removeEventListener("keydown", onNoExpandKey, true);
+      tree.removeEventListener("select", onRowSelect);
       delete tree.rows;
       tree.querySelectorAll(':scope > li[data-mode="mc-search"]').forEach(li => li.remove());
       tree.querySelector(':scope > li[data-mode="mc-fav"]')?.remove();
@@ -4660,7 +4786,8 @@ class EnhancerMailliste {
       }
       tree.querySelectorAll(".mc-mode-twisty").forEach(tw => tw.remove());
       tree.querySelectorAll(":scope > li[mc-collapsed]").forEach(li => li.removeAttribute("mc-collapsed"));
-      for (const li of tree.querySelectorAll("[data-mc-hide], [data-mc-flatten], [data-mc-starred-account]")) {
+      for (const li of tree.querySelectorAll("[data-mc-hide], [data-mc-flatten], [data-mc-starred-account], [data-mc-noexpand]")) {
+        li.removeAttribute("data-mc-noexpand");
         li.removeAttribute("data-mc-hide");
         li.removeAttribute("data-mc-flatten");
         li.removeAttribute("data-mc-starred-account");

@@ -29,6 +29,8 @@ const CONVERSATION_MAX = 30;
 const QUICK_REPLY_PREF = "extensions.mailcards.quickReply";
 // so lange wartet die Konversation höchstens auf ihre sichtbaren Karten, bevor sie erscheint
 const CONVERSATION_READY_MS = 500;
+// so lange gelten die Karten unter einer noch ladenden Karte im Bild höchstens als nicht gesehen (markSeen)
+const CONVERSATION_GROW_MS = 5000;
 // so viele Karten laden zugleich, bis die Konversation erscheint bzw. danach: jede ist eine ganze Mailansicht, alle auf
 // einmal wurden erst gemeinsam fertig
 const CONVERSATION_PARALLEL = 2;
@@ -533,7 +535,9 @@ class ConversationCards {
     for (const { card } of conversationNext(cards, box.getBoundingClientRect(), free, shown)) {
       wanted.delete(card);
       card.__mcBusy = true;
+      card.__mcLoadStart = Date.now();
       this.win.setTimeout(() => this.loaded(card), CONVERSATION_READY_MS);
+      this.win.setTimeout(() => this.scheduleSeen(), CONVERSATION_GROW_MS + 50);
       this.loadCard(card);
     }
   }
@@ -587,11 +591,19 @@ class ConversationCards {
       return;
     }
     const view = box.getBoundingClientRect();
+    // Eine Karte im Bild, deren Mail noch lädt, ist ein niedriger leerer Rahmen: was darunter steht, schiebt sie beim
+    // Wachsen gleich wieder hinaus. Erschien die Konversation nach der Höchstzeit, bevor die neueste lange Mail fertig
+    // war, galt die nächste sonst als gelesen, ohne dass man sie gesehen hat. fit() prüft nach dem Vermessen erneut;
+    // lädt die Mail gar nicht (Server weg), zählen die Karten darunter nach CONVERSATION_GROW_MS doch
+    let grows = false;
     for (const card of box.querySelectorAll(".mc-conv-card")) {
-      if (!card.__mcShown || card.__mcSeen) {
+      const r = card.getBoundingClientRect();
+      const below = grows;
+      grows ||= !card.__mcFitted && r.bottom > view.top && r.top < view.bottom &&
+        Date.now() - (card.__mcLoadStart ?? Date.now()) < CONVERSATION_GROW_MS;
+      if (below || !card.__mcShown || card.__mcSeen) {
         continue;
       }
-      const r = card.getBoundingClientRect();
       if (cardSeen(r.top, r.bottom, view.top, view.bottom)) {
         this.markCardRead(card);
       }

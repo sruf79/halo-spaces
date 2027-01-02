@@ -355,3 +355,61 @@ test("Ordnerliste: „On My Mac“ gilt als leer, wenn nur im Postausgang Mails 
   assert.equal(ich.localIsEmpty({ subFolders: [ordner(1), ordner(2, Q)] }), false);
   assert.equal(ich.localIsEmpty({ subFolders: [ordner(2, Q, true)] }), false);
 });
+
+test("Ordnerliste: Zahl am zugeklappten Konto zählt alle Ordner samt Unterordnern, ohne Papierkorb, Junk und Suchordner", () => {
+  const { accountUnread, context } = lade();
+  const F = { Trash: 0x100, Junk: 0x40000000, Virtual: 0x20 };
+  Object.assign(context.Ci.nsMsgFolderFlags, F);
+  const ordner = (ungelesen, flags = 0, subFolders = []) => ({
+    subFolders, getFlag: f => (flags & f) != 0, getNumUnread: tief => (assert.equal(tief, false), ungelesen) });
+  const wurzel = (...subFolders) => ordner(99, 0, subFolders); // (die Wurzel selbst zählt nicht)
+  assert.equal(accountUnread(wurzel()), 0);
+  assert.equal(accountUnread(wurzel(ordner(2, 0, [ordner(1, 0, [ordner(4)])]), ordner(3))), 10);
+  assert.equal(accountUnread(wurzel(ordner(2), ordner(5, F.Trash, [ordner(7)]), ordner(6, F.Junk), ordner(8, F.Virtual))), 2);
+  assert.equal(accountUnread(wurzel(ordner(-1), ordner(2))), 2); // unbekannt (-1) zieht nichts ab
+});
+
+// Gmail-Konto: jedes Label liegt als eigener Ordner vor, jede Mail zusätzlich in „[Gmail]/All Mail“ (Archivmerkmal).
+// notizen = Ungelesene, die Thunderbird für „Notes“ kennt (0, solange gmailNotesFetch das Label nicht geholt hat);
+// alle = Ungelesene in „All Mail“ (null: der Ordner ist in Gmail für IMAP ausgeblendet)
+const kontozahl = ({ host = "imap.gmail.com", box = "[Gmail]", notizen = 0, alle = 4, spam = 7, papierkorb = 5 } = {}) => {
+  const { accountUnread, context } = lade();
+  const F = { Trash: 0x100, Archive: 0x4000, Junk: 0x40000000, Virtual: 0x20 };
+  Object.assign(context.Ci.nsMsgFolderFlags, F);
+  const ordner = (name, ungelesen, flags = 0, subFolders = []) => {
+    const o = { name, flags, subFolders, parent: null, isServer: false, URI: `imap://a%40b.c@${host}/${name}`,
+      getFlag: f => (flags & f) != 0, getNumUnread: () => ungelesen };
+    subFolders.forEach(u => (u.parent = o));
+    return o;
+  };
+  const wurzel = ordner("", 0, 0, [
+    ordner("INBOX", 3), ordner("Projekte", 1), ordner("Notes", notizen),
+    ordner(box, 0, 0, [...(alle === null ? [] : [ordner("All Mail", alle, F.Archive)]), ordner("Important", 2),
+      ordner("Spam", spam, F.Junk), ordner("Trash", papierkorb, F.Trash)]),
+  ]);
+  wurzel.isServer = true;
+  return accountUnread(wurzel);
+};
+
+test("Gmail: Zahl am zugeklappten Konto zählt jede Mail einmal, nicht je Label und nochmals in „All Mail“", () => {
+  assert.equal(kontozahl(), 4); // (die Summe wäre 10 = 3 + 1 + 4 + 2)
+  assert.equal(kontozahl({ host: "imap.googlemail.com", box: "[Google Mail]" }), 4);
+  assert.equal(kontozahl({ alle: 0 }), 3); // „All Mail“ noch nicht abgeglichen: mindestens der Posteingang
+});
+
+test("Gmail: geholte „Notes“ erhöhen die Zahl am zugeklappten Konto nicht, ihre Mails stehen schon in „All Mail“", () => {
+  assert.equal(kontozahl({ notizen: 1 }), kontozahl({ notizen: 0 }));
+});
+
+test("Gmail: Papierkorb und Junk zählen am zugeklappten Konto nicht, auch wenn dort mehr ungelesen ist als in „All Mail“", () => {
+  assert.equal(kontozahl({ spam: 70, papierkorb: 50 }), 4);
+  assert.equal(kontozahl({ spam: 70, papierkorb: 50, alle: null }), 6);
+});
+
+test("Gmail: ohne „All Mail“ (in Gmail für IMAP ausgeblendet) bleibt die Zahl am zugeklappten Konto die Summe der Ordner", () => {
+  assert.equal(kontozahl({ alle: null }), 6); // 3 + 1 + 2: eine Mail mit mehreren Labels zählt hier weiter mehrfach
+});
+
+test("Ordnerliste: ohne Gmail zählt ein Archivordner am zugeklappten Konto mit, auch unter einem Ordner „[Gmail]“", () => {
+  assert.equal(kontozahl({ host: "imap.example.org", notizen: 1 }), 11);
+});

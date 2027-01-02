@@ -97,7 +97,8 @@ const CSS = `
   /* wie Apple Mail: Verlauf Blaugrau → Lavendel, Initialen ~54 % des Kreises */
   background: linear-gradient(180deg, #B4CAE4, #8A97C5);
   color: #fff;
-  font: 600 calc(var(--mc-avatar-size) * 19 / 36) -apple-system, BlinkMacSystemFont, system-ui, sans-serif;
+  /* Initialen in der Schrift des Designs (Windows, Linux: Inter) */
+  font: 600 calc(var(--mc-avatar-size) * 19 / 36) var(--mt-font, -apple-system, BlinkMacSystemFont, system-ui, sans-serif);
   letter-spacing: 0;
   user-select: none;
   pointer-events: none;
@@ -204,12 +205,9 @@ const CSS = `
 #folderTree > li[data-mode="all"] > ul > li[data-server-type="none"] {
   order: 1 !important;
 }
-#folderTree > li[data-mode="all"] > ul > li[data-server-type="none"] > .container .twisty {
-  visibility: hidden !important;
-}
-/* „On My Mac“ ist wie bei Apple nur eine Überschrift (nicht anklickbar) */
+/* „On My Mac“ ist eine Überschrift ohne Auswahlfläche; ein Klick auf Titel
+   oder Pfeil klappt sie auf und zu (onLocalClick, mailliste.js) */
 #folderTree > li[data-mode="all"] > ul > li[data-server-type="none"] > .container {
-  pointer-events: none !important;
   background: transparent !important;
 }
 #folderTree > li[data-mode] {

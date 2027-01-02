@@ -295,6 +295,9 @@ function ordnerliste({ gestirnt = false } = {}) {
     const label = { textContent: name };
     const oben = eltern ?? knoten("ul");
     const li = knoten("li", { dataset: {}, sel: { ":scope > .container .name": label } });
+    // wie Thunderbird: die Zeile bringt ihre eigene Zählung am Prototyp mit
+    Object.setPrototypeOf(li, Object.create(Object.getPrototypeOf(li), { updateUnreadMessageCount: { value() {}, writable: true, configurable: true } }));
+    li.classList = { contains: c => li.className.split(" ").includes(c) };
     typ && (li.dataset.folderType = typ);
     server && li.setAttribute("data-server-type", server);
     serverType && (li.dataset.serverType = serverType);

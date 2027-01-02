@@ -169,6 +169,8 @@ function liste({ gruppiert = true, lokal = true, smartModi = [] } = {}) {
   const reihe = (name, { flag = 0, typ, konto, serverKey, server = "k1", uri } = {}, ...kinder) => {
     const li = h("li", { is: "folder-tree-row", ...(typ && { "data-folder-type": typ }), ...(konto && { "data-server-type": konto, "data-server-key": serverKey }) },
       h("div", { class: "container" }, h("span", { class: "name" })), h("ul", {}, ...kinder));
+    // wie Thunderbird: die Zeile bringt ihre eigene Zählung am Prototyp mit
+    Object.setPrototypeOf(li, Object.create(Object.getPrototypeOf(li), { updateUnreadMessageCount: { value() {}, writable: true, configurable: true } }));
     li.querySelector(".name").textContent = name;
     li.uri = uri ?? `imap://x/${nr++}/${name}`;
     ordner.set(li.uri, { name, getFlag: m => flag & m, server: { key: server, prettyName: "iCloud" }, parent: { isServer: true, name: "" },

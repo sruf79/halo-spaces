@@ -77,7 +77,7 @@ test("loadNext: unsichtbar höchstens zwei im Blickfeld, nach dem Einblenden hö
   c.loadCard = k => geladen.push(karten.indexOf(k));
   c.loadNext();
   assert.deepEqual(geladen, [0, 1]);
-  assert.deepEqual(c.uhr.map(u => u[1]), [500, 500]);
+  assert.deepEqual(c.uhr.map(u => u[1]), [500, 5050, 500, 5050]);
   c.loadNext();
   assert.deepEqual(geladen, [0, 1]);
   c.loaded(karten[0]);

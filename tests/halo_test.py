@@ -44636,6 +44636,75 @@ x
         return ok, f"{res}"
     check("Termin-Dialog: Serie ab einem Vorkommen mit anderem Kalender speichern lässt im alten Kalender nichts zurück", event_calendar_move_following, results)
 
+    def event_series_save_twice():
+        # „… und alle zukünftigen“ bearbeiten und zweimal speichern (erst „Speichern“, dann „Speichern und schließen“):
+        # einmal mit früheren Terminen (alte Serie endet davor), einmal, nachdem bei offenem Dialog alle früheren anderswo
+        # gelöscht wurden (die alte Serie geht ganz). Danach genau eine neue Serie mit der richtigen Zahl, kein Termin weg
+        out = {}
+        for name, weg in (("mit", False), ("ohne", True)):
+            res = m.js(CAL_CHECK_JS + r"""
+              const { CalRecurrenceInfo } = ChromeUtils.importESModule("resource:///modules/CalRecurrenceInfo.sys.mjs");
+              const WEG = %s;
+              for (const x of [...Services.wm.getEnumerator(null)]) if (!x.location.href.includes("messenger.xhtml")) x.close();
+              const c = testCalendar(); await toCalendar();
+              const e = new CalEvent(); e.title = "Halo Zweimal Alt"; e.calendar = c;
+              const s = cal.dtz.now(); s.day -= 3; s.hour = 10; s.minute = 0; s.second = 0; const en = s.clone(); en.hour += 1;
+              e.startDate = s; e.endDate = en; e.recurrenceInfo = new CalRecurrenceInfo(e);
+              e.recurrenceInfo.appendRecurrenceItem(cal.createRecurrenceRule("RRULE:FREQ=DAILY;COUNT=10"));
+              const saved = await c.addItem(e);
+              const at = n => { const r = saved.startDate.clone(); r.day += n; return r; };
+              const all = async () => (await c.getItemsAsArray(Ci.calICalendar.ITEM_FILTER_ALL_ITEMS, 0, null, null)).filter(i => /^Halo Zweimal/.test(i.title));
+              // Termine einer Serie als Tagesabstand vom ersten Tag der alten Serie samt Titel
+              const days = it => { const end = at(60); return it.recurrenceInfo.getOccurrenceDates(it.startDate, end, 50)
+                .map(r => [Math.round(r.subtractDate(saved.startDate).inSeconds / 86400), it.recurrenceInfo.getOccurrenceFor(r).title]); };
+              const state = async () => (await all()).map(i => ({ old: i.id == saved.id, title: i.title, days: i.recurrenceInfo ? days(i) : null }))
+                .sort((a, b) => Number(b.old) - Number(a.old));
+              const waitState = async cond => { let z; for (let t = 0; t < 80; t++) { z = await state(); if (cond(z)) break; await wait(100); } return z; };
+              const out = {};
+              let pw = null, dw = null;
+              try {
+                later(() => w.modifyEventWithDialog(saved.recurrenceInfo.getOccurrenceFor(at(5)), true));
+                pw = await occWin(); if (!pw) return { prompt: false };
+                await ruhig(600);
+                const b = pw.document.getElementById("accept-allfollowing-button"); (b.doCommand ? b.doCommand() : b.click());
+                await till(() => pw.closed, 4000);
+                dw = await winUrl("calendar-event-dialog"); if (!dw) return { dialog: false };
+                const iw = await till(() => { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow;
+                  return f?.document.readyState == "complete" && f.document.getElementById("item-title") && f.gStartTime && f; }, 8000);
+                await ruhig(600);
+                // anderswo, bei offenem Dialog: ein späterer Termin umbenannt, ggf. alle früheren gelöscht
+                const now = await c.getItem(saved.id), m2 = now.clone();
+                const ex = m2.recurrenceInfo.getOccurrenceFor(at(7)).clone(); ex.title = "Halo Zweimal Saal";
+                m2.recurrenceInfo.modifyException(ex, true);
+                if (WEG) for (let n = 0; n < 5; n++) m2.recurrenceInfo.removeOccurrenceAt(at(n));
+                await c.modifyItem(m2, now);
+                iw.document.getElementById("item-title").value = "Halo Zweimal Neu";
+                iw.onCommandSave(false);
+                out.first = await waitState(z => z.some(i => i.title == "Halo Zweimal Neu") && (WEG ? !z.some(i => i.old) : z.some(i => i.old && i.days.length == 5)));
+                await ruhig(600);
+                iw.document.getElementById("item-title").value = "Halo Zweimal Zwei";
+                iw.onCommandSave(true);
+                await waitState(z => z.some(i => i.title == "Halo Zweimal Zwei"));
+                // (ein zu viel angelegter Teil käme erst nach dem Speichern: feste Pause, dann erneut lesen)
+                await wait(1500);
+                out.second = await state();
+              } finally {
+                if (pw && !pw.closed) pw.close();
+                if (dw && !dw.closed) { const f = dw.document.getElementById("calendar-item-panel-iframe")?.contentWindow; if (f) f.gConfirmCancel = false; dw.close(); await till(() => dw.closed, 4000); }
+                for (const x of await all()) { try { await c.deleteItem(x); } catch {} }
+              }
+              return out;""" % ("true" if weg else "false"))
+            out[name] = res
+
+        def soll(title, weg):
+            neu = {"old": False, "title": title, "days": [[5, title], [6, title], [7, "Halo Zweimal Saal"], [8, title], [9, title]]}
+            alt = {"old": True, "title": "Halo Zweimal Alt", "days": [[n, "Halo Zweimal Alt"] for n in range(5)]}
+            return [neu] if weg else [alt, neu]
+        ok = all(out[n].get("first") == soll("Halo Zweimal Neu", n == "ohne") and out[n].get("second") == soll("Halo Zweimal Zwei", n == "ohne")
+                 for n in ("mit", "ohne"))
+        return ok, f"{out}"
+    check("Termin-Dialog: Serie ab einem Vorkommen zweimal speichern, mit und ohne frühere Termine – eine neue Serie, richtige Zahl, kein Termin weg", event_series_save_twice, results)
+
     def card_windows():
         # Dialogfenster ohne sichtbare Titelleiste (macOS): Ordner-Eigenschaften mit Streifen oben, nichts abgeschnitten;
         # Termin-Fenster mit der Symbolleiste in der Zeile der Fensterknöpfe. Unter Windows/Linux unverändert

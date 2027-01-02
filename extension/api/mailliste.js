@@ -253,6 +253,65 @@ function sortAuswahl(win, { sichtbar, still }) {
   };
 }
 
+// Kommt in einer Unterhaltung eine neue Mail an, rückt Thunderbird die Unterhaltung nach oben und stellt die Auswahl ebenso
+// nur nach Nummern wieder her, ohne sort(): Es unterdrückt die Auswahl-Ereignisse, leert die Auswahl und füllt sie neu.
+// Genau diese Folge am Auswahl-Objekt der Liste abfangen und die gemerkten Mails wählen (wache: sortAuswahl); was die Liste
+// selbst setzt (setSelectedIndices), bleibt unberührt. Gibt eine Funktion zurück, die alles wieder löst
+function umzugAuswahl(win, wache) {
+  const tree = win.threadTree;
+  if (!tree) {
+    return () => {};
+  }
+  let listeSetzt = false, umzug = false;
+  const setzen = wrapFn(tree, "setSelectedIndices", orig => function (...args) {
+    const before = listeSetzt;
+    listeSetzt = true;
+    try {
+      return orig.apply(this, args);
+    } finally {
+      listeSetzt = before;
+    }
+  });
+  const huelle = () => {
+    const sel = tree._selection;
+    const proto = sel && Object.getPrototypeOf(sel);
+    const desc = proto && Object.getOwnPropertyDescriptor(proto, "selectEventsSuppressed");
+    if (!desc?.set || Object.prototype.hasOwnProperty.call(sel, "selectEventsSuppressed")) {
+      return;
+    }
+    sel.clearSelection = function () {
+      if (this.selectEventsSuppressed && !listeSetzt) {
+        umzug = wache.merken() || umzug; // false, solange sort() schon gemerkt hat
+      }
+      return proto.clearSelection.call(this);
+    };
+    Object.defineProperty(sel, "selectEventsSuppressed", {
+      configurable: true,
+      enumerable: true,
+      get() {
+        return desc.get.call(this);
+      },
+      set(value) {
+        if (!value && umzug) {
+          umzug = false;
+          wache.waehlen(false);
+        }
+        desc.set.call(this, value);
+      },
+    });
+  };
+  tree.addEventListener("viewchange", huelle);
+  huelle();
+  return () => {
+    setzen.restore();
+    tree.removeEventListener("viewchange", huelle);
+    if (tree._selection) {
+      delete tree._selection.selectEventsSuppressed;
+      delete tree._selection.clearSelection;
+    }
+  };
+}
+
 // Ziel, wenn die Auswahl nur auf ausgeblendeten Kopien derselben Mail steht (dupSelect): ab cur in Laufrichtung step
 // (+1 oder -1) die nächste Zeile, für die isDup(k) false ist; am Rand ohne Treffer zurück zur nächsten sichtbaren Zeile
 // gegen die Laufrichtung; -1, wenn es keine gibt (nur Kopien)
@@ -3415,6 +3474,7 @@ class EnhancerMailliste {
         }
       },
     });
+    const umzugLoesen = umzugAuswahl(win, sortWache);
     // nach jedem Sortieren gezeigte und gewählte Mail abgleichen (sortAbgleich); Thunderbird ruft onSortChanged danach
     const sortListener = win.dbViewWrapperListener;
     const sortOwn = !!sortListener && Object.prototype.hasOwnProperty.call(sortListener, "onSortChanged");
@@ -3448,6 +3508,7 @@ class EnhancerMailliste {
       };
     }
     this.addWinRestorer(win, () => {
+      umzugLoesen();
       sortWache.loesen();
       if (typeof origSorted == "function") {
         if (sortOwn) {

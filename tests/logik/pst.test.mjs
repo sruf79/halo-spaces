@@ -612,3 +612,193 @@ test("PST: RTF – Zeichen 0x80 bis 0x9F wie Windows-1252 (Anführungszeichen, S
   // Sonderzeichen als Wort
   assert.equal(P.rtfText("{\\rtf1\\ansi \\ldblquote A\\rdblquote \\emdash \\endash \\bullet }"), "“A”—–•");
 });
+
+test("PST: Kalendertag – schon Minuten oder Sekunden nach Mitternacht zählt der Zuschlag; Folgetag über Monat und Jahr", () => {
+  // Rechner egal welcher Zone: Mittag bis kurz vor Mitternacht UTC ergibt mit 12 Stunden Zuschlag den Folgetag
+  const vorher = process.env.TZ;
+  process.env.TZ = "Etc/UTC";
+  try {
+    assert.equal(P.day(new Date(Date.UTC(2026, 11, 7))), "20261207");
+    assert.equal(P.day(new Date(Date.UTC(2026, 11, 7, 11, 59))), "20261207");
+    assert.equal(P.day(new Date(Date.UTC(2026, 11, 7, 12))), "20261208");
+    assert.equal(P.day(new Date(Date.UTC(2026, 11, 7, 12, 0, 0))), "20261208");
+  } finally {
+    vorher === undefined ? delete process.env.TZ : (process.env.TZ = vorher);
+  }
+  assert.equal(P.nextDay("20261231"), "20270101");
+  assert.equal(P.nextDay("20270228"), "20270301");
+  assert.equal(P.nextDay("20280228"), "20280229");
+});
+
+test("PST: ganztägiger Termin mit Ende vor oder am Beginn dauert einen Tag, mit Uhrzeit endet er nie vor dem Beginn", () => {
+  const start = new Date(2026, 11, 8);
+  for (const end of [start, new Date(2026, 11, 5), null]) {
+    assert.ok(P.vevent({ uid: "a", allDay: true, start, end }).includes("\r\nDTSTART;VALUE=DATE:20261208\r\nDTEND;VALUE=DATE:20261209\r\n"), String(end));
+  }
+  assert.ok(P.vevent({ uid: "a", allDay: true, start, end: new Date(2026, 11, 11) }).includes("DTEND;VALUE=DATE:20261211\r\n"));
+  const um = new Date(Date.UTC(2026, 11, 8, 9));
+  assert.ok(P.vevent({ uid: "b", start: um, end: new Date(Date.UTC(2026, 11, 8, 8)) }).includes("DTEND:20261208T090000Z\r\n"));
+});
+
+test("PST: ganztägige Serie über mehrere Tage mit Ende und gelöschten Tagen", () => {
+  const e = P.vevent({ uid: "s", allDay: true, start: null,
+    recur: { rule: "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO", day: "20261228", startMin: 0, endMin: 4320, count: 0, until: "20270201", exdays: ["20270104", "20270111"] } });
+  assert.ok(e.includes("\r\nDTSTART;VALUE=DATE:20261228\r\nDTEND;VALUE=DATE:20261231\r\nRRULE:FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;UNTIL=20270201\r\n"));
+  assert.ok(e.includes("\r\nEXDATE;VALUE=DATE:20270104,20270111\r\n"));
+});
+
+test("PST: Aufgabe – Fälligkeit vor dem Beginn fällt weg, am selben Tag bleibt sie; Fortschritt nur zwischen 0 und 1", () => {
+  const tag = d => new Date(2026, 10, d);
+  assert.ok(!P.vtodo({ uid: "t", start: tag(10), due: tag(9) }).includes("DUE"));
+  assert.ok(P.vtodo({ uid: "t", start: tag(10), due: tag(10) }).includes("\r\nDUE;VALUE=DATE:20261110\r\n"));
+  for (const percent of [0, 1]) {
+    assert.ok(!P.vtodo({ uid: "t", percent }).includes("PERCENT-COMPLETE"), String(percent));
+  }
+  assert.ok(!P.vtodo({ uid: "t", done: true }).includes("COMPLETED:"));
+});
+
+test("PST: Serienregeln an den Grenzen – Monatstag 1 bis 31, n-ter Wochentag 1 bis 5, Jahresregel aus Monaten, Wochenbeginn", () => {
+  const regel = o => P.recur(serie({ freq: 0x200c, type: 2, period: 1, start: "20260101", startMin: 0, endMin: 60, ...o }))?.rule ?? null;
+  assert.equal(regel({ spec: [1] }), "FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=1");
+  assert.equal(regel({ spec: [31] }), "FREQ=MONTHLY;INTERVAL=1;BYMONTHDAY=31");
+  assert.equal(regel({ spec: [32] }), null);
+  assert.equal(regel({ spec: [0] }), null);
+  const nter = nth => regel({ type: 3, spec: [2, nth] });
+  assert.equal(nter(1), "FREQ=MONTHLY;INTERVAL=1;BYDAY=MO;BYSETPOS=1");
+  assert.equal(nter(4), "FREQ=MONTHLY;INTERVAL=1;BYDAY=MO;BYSETPOS=4");
+  assert.equal(nter(0), null);
+  assert.equal(nter(6), null);
+  assert.equal(regel({ type: 3, spec: [0, 1] }), null);
+  assert.equal(regel({ period: 24, spec: [3], start: "20260503" }), "FREQ=YEARLY;INTERVAL=2;BYMONTH=5;BYMONTHDAY=3");
+  const woche = firstDow => P.recur(serie({ freq: 0x200b, type: 1, period: 1, spec: [2], firstDow, start: "20261102", startMin: 0, endMin: 60 })).rule;
+  assert.equal(woche(0), "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO;WKST=SU");
+  assert.equal(woche(7), "FREQ=WEEKLY;INTERVAL=1;BYDAY=MO");
+});
+
+test("PST: Serie – krumme Tagesperiode, Ende vor Beginn oder Beginn nach Mitternacht ergibt keine Serie; Anzahl nur bei „nach n Terminen“", () => {
+  const taeglich = o => P.recur(serie({ freq: 0x200a, type: 0, period: 1440, start: "20261201", startMin: 480, endMin: 510, ...o }));
+  assert.equal(taeglich({ period: 1000 }), null);
+  assert.equal(taeglich({ period: 0 }), null);
+  assert.equal(taeglich({ endMin: 479 }), null);
+  assert.equal(taeglich({ startMin: 1441, endMin: 1500 }), null);
+  assert.notEqual(taeglich({ startMin: 1440, endMin: 1440 }), null);
+  assert.equal(taeglich({ endType: 0x2023, count: 10 }).count, 0);
+  assert.equal(taeglich({ endType: 0x2022, count: 1 }).count, 1);
+});
+
+// Text der =?UTF-8?B?…?=-Wörter eines Kopfwerts
+const entschluesselt = w => w.split("\r\n ").map(x => Buffer.from(x.slice(10, -2), "base64").toString("utf8"));
+
+test("PST: lange Kopfzeile mit Umlauten in Wörter zu höchstens 45 Bytes, kein Zeichen zerteilt", () => {
+  const genau = "ä" + "x".repeat(43);
+  assert.deepEqual(entschluesselt(P.word(genau)), [genau]);
+  const eins = genau + "y";
+  assert.deepEqual(entschluesselt(P.word(eins)), [genau, "y"]);
+  const lang = "Grüße ".repeat(30).trim();
+  const teile = entschluesselt(P.word(lang));
+  assert.ok(teile.every(t => Buffer.byteLength(t) <= 45), JSON.stringify(teile));
+  assert.equal(teile.join(""), lang);
+  assert.equal(P.word("Re: a\r\n\r\nb"), "Re: a b");
+});
+
+test("PST: Original-Kopf endet an der ersten Leerzeile, führende Leerzeilen zählen nicht, Fortsetzungen bleiben", () => {
+  assert.deepEqual(n(P.headers("\r\n\r\nSubject: a\r\n\tb\r\n c\r\nMüll\r\nTo:x\r\n\r\nFrom: nach dem Kopf")),
+    [["Subject", "a\r\n\tb\r\n c"], ["To", "x"]]);
+  assert.deepEqual(n(P.headers(" lose Fortsetzung\nA: 1")), [["A", "1"]]);
+  assert.deepEqual(n(P.headers(undefined)), []);
+});
+
+test("PST: Zeitpunkt im Mailkopf in UTC; kein oder ungültiges Datum ergibt nichts", () => {
+  assert.equal(P.rfcDate(new Date(Date.UTC(2027, 0, 3, 4, 5, 6))), "Sun, 3 Jan 2027 04:05:06 +0000");
+  assert.equal(P.rfcDate(new Date(Date.UTC(2026, 0, 2, 3, 4, 5))), "Fri, 2 Jan 2026 03:04:05 +0000");
+  for (const d of [null, undefined, new Date(NaN), "2027-01-03", "2026-01-02"]) {
+    assert.equal(P.rfcDate(d), "");
+  }
+});
+
+test("PST: Bytes als Zeichenfolge, auch über die Stückgrenze von 32 KiB", () => {
+  const bytes = Uint8Array.from({ length: 0x8000 * 2 + 3 }, (_, i) => i % 251);
+  const s = P.bin(bytes);
+  assert.equal(s.length, bytes.length);
+  assert.ok([0, 0x7fff, 0x8000, 0x10000, bytes.length - 1].every(i => s.charCodeAt(i) === bytes[i]));
+  assert.equal(P.bin(Array.from(bytes)), s);
+  assert.equal(P.bin("abc"), "abc");
+  assert.equal(P.bin(null), "");
+});
+
+test("PST: RTF – nach \\u so viele Ersatzzeichen weg wie \\uc sagt (sonst eines), negative Zahl, htmlrtf0 schaltet wieder ein", () => {
+  const r = s => P.rtfText(`{\\rtf1\\ansi ${s}}`);
+  assert.equal(r("\\u228 ?x"), "äx");
+  assert.equal(r("\\uc2 \\u228 ??x"), "äx");
+  assert.equal(r("\\uc0 \\u228 x"), "äx");
+  assert.equal(r("\\uc2 \\u228 \\'3f\\'3fx"), "äx");
+  assert.equal(r("\\u-10179 ?\\u-8704 ?"), "\ud83d\ude00");
+  assert.equal(r("\\u32767 ?\\u0 ?"), "\u7fff\u0000");
+  assert.equal(r("a \\htmlrtf weg\\htmlrtf0 b"), "a b");
+  assert.equal(r("a{\\*\\x weg} b{\\uc0 }\\u228 ?y"), "a b\u00e4y");
+  assert.equal(r("1\\~2\\{\\}\\\\"), "1 2{}\\");
+  assert.equal(r("x\\\nzeile"), "x\nzeile");
+  assert.equal(r("eins}}zwei"), "einszwei");
+});
+
+test("PST: vCard – Organisation mit und ohne Abteilung, leere Telefonnummern und Anschriften fallen weg, FN hat einen Ersatz", () => {
+  const zeilen = c => P.vcard(c).split("\r\n");
+  assert.ok(zeilen({ org: "Firma" }).includes("ORG:Firma"));
+  assert.ok(zeilen({ org: "Firma", dept: "IT" }).includes("ORG:Firma;IT"));
+  assert.ok(zeilen({ dept: "IT" }).includes("ORG:;IT"));
+  assert.ok(zeilen({ org: "Firma" }).includes("FN:Firma"));
+  assert.ok(zeilen({ emails: ["x@example.invalid"] }).includes("FN:x@example.invalid"));
+  const L = zeilen({ prefix: "Dr.", phones: [["cell", "  "], ["home", " 1 2 "]], adr: { work: { city: "" }, home: { zip: "1010" } } });
+  assert.ok(L.includes("FN:Dr."));
+  assert.ok(L.includes("N:;;;Dr.;"));
+  assert.deepEqual(L.filter(l => /^(TEL|ADR)/.test(l)), ["TEL;TYPE=home;VALUE=TEXT:1 2", "ADR;TYPE=home:;;;;;1010;"]);
+});
+
+test("PST: eingebettete Mails bis zur dritten Ebene als message/rfc822, darunter als Datei", () => {
+  let d = { subject: "innerst", text: "x" };
+  for (let i = 0; i < 4; i++) {
+    d = { subject: `ebene ${i}`, text: "x", attachments: [{ name: `a${i}`, message: d }] };
+  }
+  assert.equal(P.mime(d).split("Content-Type: message/rfc822").length - 1, 3);
+});
+
+test("PST: Mail aus der Bibliothek – Sendezeit vor Zustellzeit, Empfänger nach Art, markiert nur bei Status 2, feste Ersatz-Kennung", () => {
+  const sende = new Date(Date.UTC(2026, 0, 1, 10)), zugestellt = new Date(Date.UTC(2026, 0, 1, 11));
+  const empf = [1, 2, 3].map(t => ({ recipientType: t, displayName: `N${t}`, smtpAddress: `e${t}@example.invalid` }));
+  const msg = o => ({ subject: "S", descriptorNodeId: 5, numberOfRecipients: 3, getRecipient: i => empf[i], numberOfAttachments: 0,
+    getIntItem: () => 2, isRead: false, body: "x", ...o });
+  const m = P.mailOf(msg({ clientSubmitTime: sende, messageDeliveryTime: zugestellt }), "Archiv");
+  assert.equal(m.date, sende);
+  assert.equal(P.mailOf(msg({ messageDeliveryTime: zugestellt }), "Archiv").date, zugestellt);
+  assert.deepEqual(n([m.to, m.cc, m.bcc].map(l => l.map(a => a.email))), [["e1@example.invalid"], ["e2@example.invalid"], ["e3@example.invalid"]]);
+  assert.equal(m.flagged, true);
+  assert.equal(m.read, false);
+  assert.equal(P.mailOf(msg({ getIntItem: () => 1 }), "Archiv").flagged, false);
+  assert.equal(P.mailOf(msg({ getIntItem: () => { throw new Error("x"); } }), "Archiv").flagged, false);
+  assert.equal(P.mailOf(msg({ internetMessageId: "<a@b>" }), "Archiv").messageId, "a@b");
+  assert.match(m.messageId, /^pst\..+@halo\.spaces$/);
+  assert.notEqual(m.messageId, P.mailOf(msg({ messageDeliveryTime: zugestellt }), "Archiv").messageId);
+  assert.equal(P.mailOf(msg({ senderName: "A", sentRepresentingName: "B" }), "Archiv").from.name, "A");
+  assert.equal(P.mailOf(msg({ sentRepresentingName: "B" }), "Archiv").from.name, "B");
+});
+
+test("PST: Kontakt – Geschäftsfelder springen ein, wo die Arbeitsfelder fehlen; Termin und Aufgabe mit Zeit und Fortschritt", () => {
+  const kontakt = o => P.contactOf({ messageClass: "IPM.Contact", ...o }, "A");
+  const b = kontakt({ businessPoBox: "1", businessAddressStreet: "S", businessAddressCity: "C", businessAddressStateOrProvince: "R",
+    businessPostalCode: "Z", businessAddressCountry: "L", personalHomePage: "p", homeFaxNumber: "2", otherTelephoneNumber: "3" });
+  assert.deepEqual(n(b.adr.work), { pobox: "1", street: "S", city: "C", region: "R", zip: "Z", country: "L" });
+  assert.equal(b.url, "p");
+  assert.deepEqual(n(b.phones), [["fax", "2"], ["voice", "3"]]);
+  const a = kontakt({ workAddressPostOfficeBox: "4", workAddressStreet: "W", workAddressCity: "D", workAddressState: "T", workAddressPostalCode: "Y",
+    workAddressCountry: "M", businessAddressStreet: "S", businessPoBox: "1", businessAddressCity: "C", businessAddressStateOrProvince: "R",
+    businessPostalCode: "Z", businessAddressCountry: "L", businessHomePage: "g", personalHomePage: "p",
+    businessFaxNumber: "5", homeFaxNumber: "2", primaryTelephoneNumber: "6", otherTelephoneNumber: "3" });
+  assert.deepEqual(n(a.adr.work), { pobox: "4", street: "W", city: "D", region: "T", zip: "Y", country: "M" });
+  assert.equal(a.url, "g");
+  assert.deepEqual(n(a.phones), [["fax", "5"], ["voice", "6"]]);
+  const termin = P.eventOf({ messageClass: "IPM.Appointment", subType: true, busyStatus: 2 }, "A");
+  assert.deepEqual([termin.allDay, termin.free, termin.recur], [true, false, null]);
+  const aufgabe = P.taskOf({ messageClass: "IPM.Task", percentComplete: 0.25 }, "A");
+  assert.deepEqual([aufgabe.percent, aufgabe.done, aufgabe.summary], [0.25, false, ""]);
+  assert.equal(P.taskOf({ messageClass: "IPM.Note" }, "A"), null);
+});

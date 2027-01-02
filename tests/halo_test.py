@@ -1656,6 +1656,133 @@ def take_shots(m, folder, scheme):
         print(f"Screenshot {path}", flush=True)
         m.cmd("WebDriver:ExecuteScript", {"script": "window.close(); return 1;", "args": []})
         m.cmd("WebDriver:SwitchToWindow", {"handle": main})
+    # Zusatzbilder für die Bildprüfung (designer, Mängel (5); Plan ~/halo-nacht/bildpruefung-aufrufe-2026-12-29.md), nach
+    # den übrigen Bildern, damit deren Zustand unverändert bleibt. Jedes für sich: scheitert eines, fehlt nur dieses Bild
+    # (genau eine Zeile „Bild <Name> fehlt: <Grund>“), die übrigen laufen weiter
+    def zjs(body):
+        # Fehler fängt das Skript selbst: mit --only verschluckt m.js sie außerhalb einer Prüfung (Ergebnis {})
+        res = m.js("try {" + body + "\n} catch (e) { return { fehler: String(e?.message || e) }; }")
+        if isinstance(res, dict) and res.get("fehler"):
+            raise RuntimeError(res["fehler"])
+        if res is None or res == {}:
+            raise RuntimeError("Skript ohne Ergebnis (Hinweis darüber)")
+        return res
+
+    def bild(name, zusatz=""):
+        data = m.cmd("WebDriver:TakeScreenshot", {})["value"]
+        path = os.path.join(folder, f"{scheme}-{name}.png")
+        open(path, "wb").write(base64.b64decode(data))
+        print(f"Screenshot {path}{zusatz}", flush=True)
+
+    def fehlt(name, e):
+        print(f"Bild {name} fehlt: {str(e).splitlines()[0][:200] if str(e) else type(e).__name__}", flush=True)
+
+    # b) Mail mit geschlossener Today Pane (danach wieder wie vorher)
+    try:
+        zjs("""await groesse(1500, 900); await toMail();
+          const war = !!w.TodayPane?.isVisible; w.__haloTodayWar = war;
+          if (war) { const t = d.getElementById("mcTodayToggle");
+            if (t?.getBoundingClientRect().width) t.click(); else d.getElementById("calendar_toggle_todaypane_command").doCommand(); }
+          await bis(() => !w.TodayPane?.isVisible, "Today Pane zu", 4000); await ruhig(900); return 1;""")
+        bild("mail-today-zu")
+    except Exception as e:
+        fehlt("mail-today-zu", e)
+    finally:
+        try:  # (scheitert das Zurückstellen, zeigen nur die folgenden Zusatzbilder die Today Pane zu)
+            zjs("""if (w.__haloTodayWar && !w.TodayPane?.isVisible) { d.getElementById("calendar_toggle_todaypane_command").doCommand(); await ruhig(900); }
+              delete w.__haloTodayWar; return 1;""")
+        except Exception:
+            pass
+
+    # c) Lesebereich ohne Mail: Ordner „Lesen“ mit Testmail, Auswahl leer
+    try:
+        zjs("await groesse(1500, 900);" + MESSAGE_JS + """
+          a3.threadTree.selectedIndex = -1;
+          await bis(() => !a3.threadTree.selectedIndices.length, "keine Mail gewählt", 4000); await ruhig(1500); return 1;""")
+        bild("mail-ohne-mail")
+    except Exception as e:
+        fehlt("mail-ohne-mail", e)
+
+    # e) Chat-Space mit eingeblendeter Seitenleiste (Liste #listPaneBox wie in „Seitenleiste: Ein-/Ausblenden …“)
+    try:
+        zjs("""await groesse(1500, 900); tm.openTab("chat", {});
+          await bis(() => tm.currentTabInfo?.mode?.name == "chat", "Chat-Tab", 6000); await ruhig(1500);
+          const pane = await bis(() => d.getElementById("listPaneBox"), "Chat-Seitenleiste", 3000);
+          if (pane.getBoundingClientRect().width < 100) { d.getElementById("spacesPinnedButton").click();
+            await bis(() => pane.getBoundingClientRect().width >= 100 && !pane.classList.contains("mc-side-anim"), "Seitenleiste eingeblendet", 4000); await ruhig(900); }
+          return 1;""")
+        bild("chat")
+    except Exception as e:
+        fehlt("chat", e)
+
+    # d) Mail mit Innenmaß 1500 × 900 (Bild „mail“ hat das Außenmaß 1500 × 900); hat das Fenster dabei schon dieses
+    # Innenmaß, ist „mail“ das Bild und es gibt kein eigenes
+    try:
+        r = zjs("""await groesse(1500, 900); await toMail();
+          const vor = [w.innerWidth, w.innerHeight];
+          if (vor[0] == 1500 && vor[1] == 900) return { gleich: true };
+          for (let i = 0; i < 3 && (w.innerWidth != 1500 || w.innerHeight != 900); i++)
+            await groesse(1500 + w.outerWidth - w.innerWidth, 900 + w.outerHeight - w.innerHeight);
+          if (w.innerWidth != 1500 || w.innerHeight != 900)
+            throw new Error(`Innenmaß ${w.innerWidth}x${w.innerHeight} statt 1500x900 (außen ${w.outerWidth}x${w.outerHeight}, Bildschirm ${w.screen.availWidth}x${w.screen.availHeight})`);
+          await toMail(); await ruhig(600); return { vor };""")
+        if r.get("gleich"):
+            print("Bild mail-1500: kein eigenes Bild, „mail“ hat schon das Innenmaß 1500x900", flush=True)
+        else:
+            bild("mail-1500", f" (Innenmaß 1500x900, Bild „mail“: {r['vor'][0]}x{r['vor'][1]})")
+    except Exception as e:
+        fehlt("mail-1500", e)
+
+    # a) App-Menü ≡ offen (nur Windows und Linux, am Mac gibt es keins). Das Menü ist ein eigenes Fenster, TakeScreenshot
+    # zeigt es nicht: Bildschirmaufnahme des Systems (Windows: Bereich Fenster plus Menü; Linux: ganzer Bildschirm mit
+    # gnome-screenshot, unter X11 sonst ImageMagick import)
+    if sys.platform != "darwin":
+        name = "appmenu"
+        path = os.path.join(folder, f"{scheme}-{name}.png")
+        try:
+            r = zjs("""await groesse(1500, 900); await toMail();
+              const pop = await bis(() => d.getElementById("appMenu-popup"), "App-Menü vorhanden", 3000);
+              w.PanelUI.show(); await bis(() => pop.state == "open", "App-Menü offen", 5000); await ruhig(600);
+              const p = pop.getOuterScreenRect(), k = w.devicePixelRatio, ix = w.mozInnerScreenX, iy = w.mozInnerScreenY;
+              const x0 = Math.min(ix, p.left), y0 = Math.min(iy, p.top);
+              const x1 = Math.max(ix + w.innerWidth, p.left + p.width), y1 = Math.max(iy + w.innerHeight, p.top + p.height);
+              return { x: Math.round(x0 * k), y: Math.round(y0 * k), b: Math.round((x1 - x0) * k), h: Math.round((y1 - y0) * k) };""")
+            if os.path.exists(path):
+                os.remove(path)
+            if os.name == "nt":
+                ps = ("Add-Type -AssemblyName System.Drawing; "
+                      "Add-Type -Name Dpi -Namespace Halo -MemberDefinition '[DllImport(\"user32.dll\")] public static extern bool SetProcessDPIAware();'; "
+                      "[Halo.Dpi]::SetProcessDPIAware() | Out-Null; "
+                      f"$b = New-Object System.Drawing.Bitmap {r['b']}, {r['h']}; $g = [System.Drawing.Graphics]::FromImage($b); "
+                      f"$g.CopyFromScreen({r['x']}, {r['y']}, 0, 0, $b.Size); "
+                      "$b.Save('" + path.replace("'", "''") + "', [System.Drawing.Imaging.ImageFormat]::Png)")
+                wege = [["powershell", "-NoProfile", "-NonInteractive", "-EncodedCommand", base64.b64encode(ps.encode("utf-16-le")).decode()]]
+            else:
+                wege = []
+                if shutil.which("gnome-screenshot"):
+                    wege.append(["gnome-screenshot", "-f", path])
+                if os.environ.get("XDG_SESSION_TYPE") != "wayland" and shutil.which("import"):
+                    wege.append(["import", "-window", "root", "-crop", f"{r['b']}x{r['h']}+{r['x']}+{r['y']}", path])
+            if not wege:
+                raise RuntimeError("keine Bildschirmaufnahme auf diesem System (gnome-screenshot, unter X11 import fehlen)")
+            grund = ""
+            for weg in wege:
+                p = subprocess.run(weg, capture_output=True, text=True, timeout=60,
+                                   creationflags=0x08000000 if os.name == "nt" else 0)  # (Windows: ohne Konsolenfenster, das Menü bleibt offen)
+                if p.returncode == 0 and os.path.exists(path) and os.path.getsize(path) > 0:
+                    break
+                grund = f"{os.path.basename(weg[0])} Code {p.returncode}: {(p.stderr or p.stdout).strip()[:150]}"
+            else:
+                raise RuntimeError(grund)
+            print(f"Screenshot {path}", flush=True)
+        except Exception as e:
+            fehlt(name, e)
+        finally:
+            try:
+                zjs("""const pop = d.getElementById("appMenu-popup");
+                  if (pop && pop.state != "closed") { pop.hidePopup(); await bis(() => pop.state == "closed", "App-Menü zu", 3000); } return 1;""")
+            except Exception:
+                pass
 
 
 # Testkontakt (example.invalid) im persönlichen Adressbuch anlegen und bearbeiten
@@ -4160,6 +4287,37 @@ def loeschen_checks(m, results):
         falsch = {k: res.get(k) for k, v in soll.items() if res.get(k) != v}
         return not falsch, f"falsch: {falsch}; {res}"
     check("Mailliste mit ausgeblendeter Kopie: ↓/↑, Umschalt+↓/↑, Umschalt+Klick mit Umschalt+↓ und die Leertaste wählen nur sichtbare Karten, Umschalt+↓ läuft über die Kopie hinweg", kopie_keys, results)
+
+    def kopie_sort_multi():
+        # Wh-JY: Mehrfachauswahl A, K (K zuletzt), dann umsortieren über Spaltenkopf und Sortiermenü – gewählt sind nur
+        # sichtbare Karten aus der Auswahl (die Auswahl darf dabei auf die aktuelle Karte schrumpfen), nie die ausgeblendete
+        # Kopie; Entf löscht genau sie, eine Fassung von K bleibt
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js(LOESCH_JS + r"""
+          const out = { nach: [] };
+          const L = await kopienLage("LoM"); out.vorher = L.stand();
+          await klickAuf(L.zeile("a")); await klickAuf(L.zeile("k"), { shiftKey: true }); out.davor = L.gewaehlt();
+          a3.threadPane.onSortChanged({ column: "dateCol" }); await ruhig(900); out.nach.push(L.gewaehlt().sort());
+          a3.sortController.sortDescending(); await ruhig(900); out.nach.push(L.gewaehlt().sort());
+          a3.threadPane.onSortChanged({ column: "dateCol" }); await ruhig(900); out.nach.push(L.gewaehlt().sort());
+          out.ordner = baum.selectedIndices.map(k => [L.key(hAt(k)), L.ort(hAt(k))]);
+          try { await L.entf(out.ordner.length); } catch (e) { out.fehler = [String(e), L.stand(), L.gewaehlt(), V().rowCount]; }
+          out.stand = L.stand();
+          a3.gViewWrapper.sort("dateCol", Ci.nsMsgViewSortOrder.descending); await ruhig(300);
+          baum.selectedIndex = -1; await ruhig(300);
+          return out;""")
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        soll = {k: list(v) for k, v in res["vorher"].items()}
+        for key, ort in res.get("ordner") or []:
+            if key in soll.get(ort, []):
+                soll[ort].remove(key)
+        nach = res.get("nach") or []
+        ok = (res.get("davor") == ["A", "K"] and len(nach) == 3 and all(n and set(n) <= {"A", "K"} and "K" in n for n in nach)
+              and res.get("stand") == soll and sum("k" in v for v in soll.values()) == 1)
+        return ok, f"{res}"
+    check("Mail löschen mit ausgeblendeter Kopie: nach Mehrfachauswahl und Umsortieren über Spaltenkopf und Menü sind nur sichtbare Karten gewählt, Entf löscht nur sie", kopie_sort_multi, results)
 
 
 def reading_checks(m, results):
@@ -26971,7 +27129,9 @@ def server_checks(m, results):
                   // verschieben: öffnen und auf eine spätere Zeit planen
                   let cw = await oeffne(drafts, geplant(drafts, T("verschieben"))[0]);
                   await until(() => cw.document.querySelector('notification-message[value="mcSendLater"]'), 4000); await ruhig(500);
-                  z.t2 = Date.now() + 60000;
+                  // zweite Zeit 20 s nach der spätesten ersten („sofort“): so bleibt die Runde dazwischen sicher davor, ohne dass
+                  // am Ende eine halbe Minute nur auf die Uhr gewartet wird (vorher fest 60 s ab hier)
+                  z.t2 = z.so + 20000;
                   SL.schedule(cw, new Date(z.t2)); out.verschoben = !!(await until(() => cw.closed, 20000));
                   out.neueZeit = !!(await until(() => { const g = geplant(drafts, T("verschieben")); return g.length == 1 && SL.scheduledAt(g[0]) == w.__mcA9a.t2; }, 10000));
                   // absagen: Entwurf löschen wie der Nutzer (in den Papierkorb)
@@ -34967,6 +35127,10 @@ def run_checks(m, version, profile, results):
     def star_button():
         # Symbolleiste: Verschieben ohne Trennstrich; Markieren als geteilter Stern-Knopf – Stern
         # setzt/entfernt „Starred“ an der Testmail, der Pfeil öffnet das Menü, Hervorhebung je Hälfte
+        # Breite der Mailliste vom Anfang merken und am Ende wiederherstellen: die folgende Prüfung „Knöpfe: Kreis unter
+        # der Maus …“ fand sonst eine breitere Liste vor, und die Mindestbreite des Fensters ließ ihre alte Breite nicht zu
+        vorher = m.js("const p = tm.currentAbout3Pane?.document.getElementById('threadPane'); return { b: w.outerWidth, h: w.outerHeight, "
+                      "liste: p?.getBoundingClientRect().width || 0 };")
         res = m.js(MESSAGE_JS + '''
           await groesse(1500, 900, 1000);
           const hdr = a3.gDBView.hdrForFirstSelectedMessage; if (hdr.isFlagged) { hdr.folder.markMessagesFlagged([hdr], false); await ruhig(300); }
@@ -35011,6 +35175,11 @@ def run_checks(m, version, profile, results):
             hdr.folder.markMessagesFlagged([hdr], false); await ruhig(300);
           }
           return out;''')
+        res["liste"] = m.js(f"""const v = {json.dumps(vorher)}, p = tm.currentAbout3Pane?.document.getElementById("threadPane");
+          const breite = () => p?.getBoundingClientRect().width || 0, a = [w.outerWidth, breite()];
+          // (die Liste wächst und schrumpft mit dem Fenster: um den Unterschied verkleinern bzw. vergrößern)
+          if (v.liste && Math.abs(breite() - v.liste) >= 1) await groesse(Math.round(w.outerWidth - (breite() - v.liste)), w.outerHeight);
+          return {{ vorher: [v.b, v.liste], nachTest: a, jetzt: [w.outerWidth, breite()] }};""")
         tabs_ok = (res.get("tabOther", {}).get("starred") is False and res.get("tabBack", {}).get("starred") is True
                    and res.get("tabAgain", {}).get("starred") is False)
         ok = (tabs_ok and res["moveLine"] == "none" and res["markLine"] != "none" and not res["disabled"] and res["flagged"] and res["starred"]
@@ -40027,7 +40196,12 @@ def run_checks(m, version, profile, results):
         folge = list(range(1800, 1249, -10))
         bad, n = [], 0
         try:
-            for name, geh, seiten in (("Mail", "await toMail(); await ruhig(800);", (1, 0)),
+            # Mail: eine Mailliste muss zu sehen sein (Beginn der Knöpfe gegen die rechte Kante der Liste); zeigt der Mailtab
+            # die Kontoübersicht (keine Liste, Breite 0), den Papierkorb der lokalen Ordner zeigen und am Ende zurück
+            for name, geh, seiten in (("Mail", 'const a3 = await toMail(); const lp = () => a3.document.getElementById("threadPane")?.getBoundingClientRect().width > 0;'
+                                       ' if (!lp()) { const { MailServices } = ChromeUtils.importESModule("resource:///modules/MailServices.sys.mjs");'
+                                       ' w.__mcTbOrdner = a3.gFolder?.URI || null; a3.displayFolder(MailServices.accounts.localFoldersServer.rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Trash).URI);'
+                                       ' await bis(lp, "Mailliste sichtbar", 5000); } await ruhig(800);', (1, 0)),
                                       ("Aufgaben", 'tm.openTab("tasks", {}); await bis(() => tm.currentTabInfo?.mode?.name == "tasks", "Aufgaben", 8000); await ruhig(1500);'
                                        ' if (!w.TodayPane?.isVisible) { d.getElementById("mcTodayToggle")?.click(); await ruhig(1500); }', (1,))):
                 m.js('w.resizeTo(1800, 900); await ruhig(600); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(1500); } return 1;')
@@ -40036,11 +40210,19 @@ def run_checks(m, version, profile, results):
                     m.js(f'if (w.gSpacesToolbar.isHidden == !!{seite}) {{ d.getElementById("spacesPinnedButton").click(); await ruhig(1500); }} return 1;')
                     for richtung, reihe in (("kleiner", folge), ("groesser", list(reversed(folge)))):
                         # Takt wie mit der Maus: Schritte mindestens 40 ms auseinander, ab Schrittbeginn gerechnet (die zwei
-                        # Bildwechsel zählen mit, unter Linux dauern sie allein schon 70 bis 190 ms); gemessen wird weiter
-                        # erst nach zwei Bildwechseln
-                        daten = m.js(T.MESS + f'''const out = []; for (const b of {json.dumps(reihe)}) {{ const t0 = performance.now(); w.resizeTo(b, 900);
+                        # Bildwechsel zählen mit, unter Linux dauern sie allein schon 70 bis 190 ms); gemessen wird erst, wenn
+                        # die neue Fenstergröße angekommen ist (sonst Zwischenstand vor dem Nachführen der Mailliste), danach
+                        # nach zwei Bildwechseln; kommt sie nicht an, steht "an": 0 im Messbild (eigene Meldung). Unter der
+                        # kleinsten Fensterbreite (Seitenleiste + Today-Pane, unter Linux bei Aufgaben um 1320 px) bleibt das
+                        # Fenster stehen: das ist kein Zwischenstand – einmal erkannt (Fenster nach 1,5 s breiter als verlangt
+                        # und weitere 300 ms unverändert), wird darunter nicht mehr gewartet (sonst 3 s je Schritt, Zeitlimit
+                        # des Skripts nach 30 s). Die Grenze liegt selten auf einem 10-px-Schritt: der Schritt, der sie
+                        # erreicht, endet zwischen alter und verlangter Breite (CI: 1540 → 1530 verlangt, Fenster bei 1539)
+                        daten = m.js(T.MESS + f'''const out = []; w.__mcTb.grenze = 0; for (const b of {json.dumps(reihe)}) {{ const t0 = performance.now(); const vor = w.outerWidth; w.resizeTo(b, 900);
+                            let an = (w.__mcTb.grenze && b < w.__mcTb.grenze) || await until(() => w.outerWidth == b || w.innerWidth == b, 1500);
+                            if (!an && b < vor && w.outerWidth > b) {{ const g = w.outerWidth; await wait(300); if (w.outerWidth == g) {{ w.__mcTb.grenze = g; an = true; }} }}
                             await new Promise(r => w.requestAnimationFrame(() => w.requestAnimationFrame(r)));
-                            await wait(Math.max(0, t0 + 40 - performance.now())); out.push(w.__mcTb.mess()); }}
+                            await wait(Math.max(0, t0 + 40 - performance.now())); out.push(Object.assign(w.__mcTb.mess(), {{ an: an ? 1 : 0 }})); }}
                             await ruhig(800); out.push(Object.assign(w.__mcTb.mess(), {{ ruhe: 1 }})); return out;''')
                         n += 1
                         a = T.auswerten(daten, richtung)
@@ -40048,8 +40230,13 @@ def run_checks(m, version, profile, results):
                         for k in ("suche", "pillen", "today", "lupe"):
                             if a[k]:
                                 bad.append(f"{lage}: {k} rückwärts {a[k][:3]}; Umfeld {T.umfeld(daten, a[k][0][1])}")
+                        if a["nicht_angekommen"]:
+                            bad.append(f"{lage}: Fenstergröße nicht angekommen bei {a['nicht_angekommen'][:3]}")
+                        if a["anfang"]:
+                            bad.append(f"{lage}: Beginn der Knöpfe weicht vom Soll ab (Fenster, ist, soll) {a['anfang'][:3]}; Umfeld {T.umfeld(daten, a['anfang'][0][0])}")
         finally:
-            m.js('for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(1000); } w.resizeTo(1500, 900); await ruhig(800); return 1;')
+            m.js('for (const t of [...tm.tabInfo].slice(1)) tm.closeTab(t); if (w.gSpacesToolbar.isHidden) { d.getElementById("spacesPinnedButton").click(); await ruhig(1000); } w.resizeTo(1500, 900); await ruhig(800);'
+                 ' if (w.__mcTbOrdner !== undefined) { const u = w.__mcTbOrdner; delete w.__mcTbOrdner; if (u) { (await toMail()).displayFolder(u); await ruhig(600); } } return 1;')
         return not bad, f"{n} Folgen; " + ("; ".join(bad[:8]) if bad else "Suchfeld, Pillen und Today-Pane monoton")
     check("Toolbar beim Verkleinern des Fensters: Suchfeld wird nie wieder breiter und bleibt bei der Lupe, keine Pille kommt zurück, Today-Pane ohne Hin und Her "
           "(Mail mit und ohne Seitenleiste, Aufgaben mit Today-Pane; 1800 → 1250 → 1800 px in 10-px-Schritten)", toolbar_shrink_monotone, results)

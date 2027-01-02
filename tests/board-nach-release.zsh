@@ -71,8 +71,10 @@
 #     berichtigte Text. Neuester Commit mit Board-Zeile nur auf einem Zweig oder „teilweise“: nie schließen, auch wenn ein
 #     älterer im Release steckt
 #   - letzter Vermerk „abgenommen“ (Notiz beginnt damit; Maintainer 2.1.2027, ENTSCHEIDUNGEN.md, Ä1): ältere „offen“, „noch
-#     nicht“, „Rest“ halten nicht mehr auf, nur was danach vermerkt ist; alle anderen Sperren bleiben (neuere Arbeit, „teilweise“,
-#     Zeile „Offen:“/„Rest:“, „Abnahme designer offen“, Ursache nicht belegt, Reihe)
+#     nicht“, „Rest“ und Zeilen „Offen:“/„Rest:“ halten nicht mehr auf, auch nicht bei Treffern über die Board-Zeile (director
+#     2.1.2027), nur was danach vermerkt ist; beim Schließen nennt eine Zeile „alter Vermerk übergangen: …“ sie (Ausgabe und
+#     Protokoll). Alle anderen Sperren bleiben: „Abnahme: Mangel“/„Abnahme: Rest“ als letztes Urteil, neuere Arbeit, „teilweise“,
+#     „ · wartet auf …“, Ursache nicht belegt, Reihe
 #   - nie angefasst: Wartet auf OK, Pausiert (Status nie, nur gezählt), Fehlgeschlagen (eigener Weg, tests/fehlversuch.zsh)
 # Stand-Datei ~/halo-aufgaben/board-offen.tsv (HALO_BNR_STAND), bei jedem echten Lauf neu: „<id>\t<abnahme|entscheid>\t<seit>\t
 # <Grund>\t<Hash>\t<Titel>“ (seit aus der alten Datei, sonst heute). Zeilen älter als die Frist: AUFTRAG an den director,
@@ -332,6 +334,8 @@ def letzter_vermerk(abs_):
     return last
 RUECK = re.compile(r"Fehlversuch|zurückgenommen", re.I)
 SPERRE = re.compile(r"^Aufwand: .* · wartet auf |^\s*(?:Offen|Rest)\s*:", re.M)   # wie tests/aufraeumen-nach-release.zsh
+OFFENZ = re.compile(r"^\s*(?:Offen|Rest)\s*:", re.M)
+WARTETZ = re.compile(r"^Aufwand: .* · wartet auf ", re.M)
 BILD = re.compile(r"Abnahme\s+(?:des\s+)?designers?\s+offen", re.I)
 def bild_offen(abs_):   # „Abnahme designer offen“ ohne spätere „abgenommen“ (wie tests/aufraeumen-nach-release.zsh)
     zb = [i for i, a in enumerate(abs_) if BILD.search(a)]
@@ -572,7 +576,10 @@ def eintrag(it, st, iid, titel, body):
     mit_haupt = "" if abgen else von_haupt(titel, abs_, list(treffer) + [x[0] for x in b_aktiv])
     if mit_haupt: abgen = True
     # Abnahme-Urteil Rest oder Mangel nach dem letzten „zur Abnahme“: kein Zweifel, der Eintrag ist für den Bau wählbar
-    if za and not abgen and any(NACHB.search(a) for a in abs_[za[-1] + 1:]):
+    # (auch nach einem früheren „abgenommen“, wenn Rest oder Mangel das letzte Urteil ist)
+    nb = max([i for i, a in enumerate(abs_) if NACHB.search(a)], default=-1)
+    ga = max([i for i, a in enumerate(abs_) if ABG.search(a)], default=-1)
+    if (za and not abgen and nb > za[-1]) or (ga >= 0 and nb > max(ga, za[-1] if za else -1)):
         if st == "Wartet auf Prüfung": zweifel(kurz, "Abnahme-Urteil Rest oder Mangel, Status trotzdem Wartet auf Prüfung")
         return
     # Todo: nur ein Zweifel, wenn der letzte Vermerk „committet“ ist (sonst arbeitet der Bau daran)
@@ -586,7 +593,9 @@ def eintrag(it, st, iid, titel, body):
             zweifel(kurz, "Todo, aber Commit %s mit Board-Zeile seit einem früheren Release enthalten: wieder geöffnet?" % b_aktiv[0][0][:7]); return
     # Board-Zeile: Sperren wie im Aufräumen („Offen:“/„Rest:“, „ · wartet auf …“, „Abnahme designer offen“ ohne spätere
     # „abgenommen“), letzter Vermerk „Rest:“; Todo bleibt dann still (der Bau nimmt ihn), sonst Entscheid
-    if b_treffer and (SPERRE.search(body) or bild_offen(abs_) or (abg is None and letzter_vermerk(abs_) in ("rest:", "abnahme: rest"))):
+    # (letzter Vermerk „abgenommen“: Zeilen „Offen:“/„Rest:“ zählen nur ab dieser Notiz)
+    sperre = SPERRE.search(body) if abg is None else WARTETZ.search(body) or any(OFFENZ.search(a) for a in abs_[abg:])
+    if b_treffer and (sperre or bild_offen(abs_) or (abg is None and letzter_vermerk(abs_) in ("rest:", "abnahme: rest"))):
         if st != "Todo": zweifel(kurz, "Commit mit Board-Zeile im Release, aber Sperre im Text (Offen/Rest, wartet auf oder Abnahme designer offen)")
         return
     # Design-Einträge: „zur Abnahme“ ohne spätere „abgenommen“ → Wartet auf Prüfung (Abnahme je Lauf), Frist BNR_FRIST_TAGE
@@ -601,6 +610,7 @@ def eintrag(it, st, iid, titel, body):
     # maßgeblich ist der neueste nicht zurückgenommene Commit mit Board-Zeile: liegt er nur auf einem Zweig, trägt er „teilweise“
     # oder steckt er in keinem Release, schließt ein älterer Treffer nicht
     b_neu = b_aktiv[0] if b_aktiv and not b_treffer else None
+    ab = 0 if b_treffer and not commit_abs else j   # ab hier zählt ein offener Rest (mit „abgenommen“ erst danach)
     grund, wartet = None, bool(b_neu and b_neu[1] == "main")
     if b_neu and b_neu[1] == "fremd": grund = "neuere Arbeit auf Zweig %s (Commit %s mit Board-Zeile)" % (zweig_von(b_neu[0]), b_neu[0][:7])
     elif b_neu and b_neu[2]: grund = "Teil-Fix („teilweise“ in der Board-Zeile von %s)" % b_neu[0][:7]
@@ -613,7 +623,7 @@ def eintrag(it, st, iid, titel, body):
     elif UNBELEGT.search(titel) or any(UNBELEGT.search(a) for a in abs_): grund = "Ursache nicht belegt (bleibt offen, nur durch Wiederholung grün oder Ursache nur vermutet)"
     elif st not in ("In Progress", "Wartet auf Prüfung") and not (b_treffer and st == "Todo"): grund = "Status %s trotz Commit im Release" % (st or "leer")   # (Wartet auf Prüfung seit 20.12.2026: gebaut, schließt wie In Progress)
     # (Treffer nur über die Board-Zeile, kein „committet“-Absatz: Rest in allen Absätzen, director 27.12.2026, Nachbesserung 2)
-    elif any(REST.search(a) for a in abs_[abg + 1 if abg is not None else 0 if b_treffer and not commit_abs else j:]): grund = "offener Rest oder offene Frage in der Notiz"
+    elif any(REST.search(a) for a in abs_[abg + 1 if abg is not None else ab:]): grund = "offener Rest oder offene Frage in der Notiz"
     else:
         for i, loes in commit_abs:
             if i <= j: continue
@@ -632,7 +642,10 @@ def eintrag(it, st, iid, titel, body):
         return                         # (Notiz schon da: bei Wartet auf Prüfung greift das Auffangnetz)
     frueher = neu not in im_bereich
     da = ("erledigt %s v%s" % (frueher and "bis" or "in", version)) in body
-    aus("schliessen", iid, kurz, titel, da and "notiz-da" or frueher and (abgen and "frueher-abg" or "frueher") or "", st, mit_haupt)   # (letztes Feld: Notiz vor dem Schließen)
+    alt = []                           # durch „abgenommen“ übergangene Zeilen, die sonst aufgehalten hätten
+    for i, a in enumerate(abs_[:abg or 0]):
+        alt += [" ".join(z.split())[:160] for z in a.splitlines() if (b_treffer and OFFENZ.search(z)) or (i >= ab and REST.search(z))]
+    aus("schliessen", iid, kurz, titel, da and "notiz-da" or frueher and (abgen and "frueher-abg" or "frueher") or "", st, mit_haupt, " | ".join(alt))   # (mit_haupt: Notiz vor dem Schließen)
 
 IM_RELEASE = ("bereich", "frueher")
 def zweig_arbeit(akt, c_abs):   # → Zweig mit der neuesten Arbeit, sonst „-“ (Board-Zeile vor Notiz)
@@ -729,7 +742,7 @@ while IFS=$'\t' read -r id titel extra; do
 done < $T/berichtigt
 typeset -i NZU=$(cut -f1 $T/plan | grep -cxE 'schliessen|klammer')
 STOPP=; (( NZU > MAX_ZU )) && STOPP=1
-while IFS=$'\t' read -r art id hash titel extra st seit; do
+while IFS=$'\t' read -r art id hash titel extra st seit alt; do
   if [[ -n $STOPP && $art == (schliessen|klammer) ]]; then print -r -- "angehalten (Sicherung, $NZU über $MAX_ZU): $id $titel ($hash)"; continue; fi
   case $art in
     okwarten) OKW+=1; print -r -- "unberührt (Wartet auf OK): $id $titel" ;;
@@ -765,12 +778,13 @@ while IFS=$'\t' read -r art id hash titel extra st seit; do
         && schreibe status $id ok && print -r -- "Reihe vermerkt (Schritt $extra), Wartet auf OK: $id $titel"; fi ;;
     schliessen)
       ZU+=1
-      if [[ -n $PROBE ]]; then ZUID[$id]=1; print -r -- "würde schließen: $id $titel ($hash)${${seit:#-}:+, $seit}"; continue; fi
+      if [[ -n $PROBE ]]; then ZUID[$id]=1; print -r -- "würde schließen: $id $titel ($hash)${${seit:#-}:+, $seit}"; [[ -n ${alt:#-} ]] && print -r -- "  alter Vermerk übergangen: $id $alt"; continue; fi
       if [[ $seit == "abgenommen mit Haupteintrag "* ]]; then schreibe notiz $id "$seit" || continue; fi
       if [[ $extra == frueher-abg ]]; then schreibe notiz $id "erledigt bis v$VERSION ($hash, nach Abnahme), automatisch geschlossen" || continue
       elif [[ $extra == frueher ]]; then schreibe notiz $id "erledigt bis v$VERSION ($hash), automatisch geschlossen" || continue
       elif [[ $extra != notiz-da ]]; then schreibe notiz $id "erledigt in v$VERSION ($hash), automatisch geschlossen" || continue; fi
-      schreibe status $id done $hash && { ZUID[$id]=1; print -r -- "geschlossen: $id $titel ($hash)"; log "v$VERSION geschlossen $id ($hash)" }
+      schreibe status $id done $hash && { ZUID[$id]=1; print -r -- "geschlossen: $id $titel ($hash)"; log "v$VERSION geschlossen $id ($hash)"
+        [[ -n ${alt:#-} ]] && { print -r -- "  alter Vermerk übergangen: $id $alt"; log "v$VERSION alter Vermerk übergangen: $id $alt" } }
       # Ablauf-Einträge brauchen eine Zeile in ablauf-aenderungen.json (K2i2w, Maintainer 15.12.2026): fehlt sie, Hinweis im Bericht
       if [[ $titel == Ablauf(:| )* ]] && ! grep -qF -- "${hash[1,7]}" ${HALO_BNR_ABLAUF:-$HOME/halo-aufgaben/ablauf-aenderungen.json} 2>/dev/null; then
         ABL+=1; print -r -- "Hinweis: Ablauf-Eintrag $id $titel ($hash) auf Done ohne Zeile in ~/halo-aufgaben/ablauf-aenderungen.json – nachtragen"

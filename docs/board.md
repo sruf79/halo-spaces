@@ -233,6 +233,8 @@ an neon übermittelt, `ENTSCHEIDUNGEN.md`):
 2. „Nimmt die Abnahme einen Haupteintrag ab, gelten seine Teile als mit abgenommen, wenn sie keinen eigenen Mangel oder Rest haben.“
 
 Dazu (director): Was nach der Abnahme als offen vermerkt wird, und Einträge mit „Ursache nicht belegt“ bleiben offen.
+Zeilen „Offen:“ und „Rest:“, die älter als dieses „abgenommen“ sind, halten nicht mehr auf; das Protokoll nennt sie als
+„alter Vermerk übergangen: …“. „Abnahme: Mangel“ oder „Abnahme: Rest“ als letztes Urteil hält weiter auf.
 
 **Nachtlauf schließt nur, was im Release steckt** (Maintainer 11.12.2026): Im Schritt „Einträge abschließen“ setzt der
 Nachtlauf Done und Archiv nur, wenn der Commit im Release dieser Nacht steckt (`git merge-base --is-ancestor <Hash>

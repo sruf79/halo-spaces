@@ -4192,28 +4192,36 @@ def loeschen_checks(m, results):
         return ok, f"{res}"
     check("Mail löschen mit ausgeblendeter Kopie: nach Mehrfachauswahl und Umsortieren über Spaltenkopf und Menü sind nur sichtbare Karten gewählt, Entf löscht nur sie", kopie_sort_multi, results)
 
-    def sort_multi_ordner():
-        # Liste über zwei Ordner, in denen verschiedene Mails dieselben Nummern (messageKey) tragen: „eins“ a=1, b=2, c=3,
-        # „zwei“ k=1, z=2. K und Z wählen (Klick, Umschalt+Klick), über den Spaltenkopf umsortieren, Entf: gewählt bleiben
-        # genau K und Z (Ordner und Nummer), nur sie liegen danach im Papierkorb. Je Ansicht flach und als Unterhaltungen.
-        # „ankunft“: A ist gewählt, in „eins“ kommt eine Antwort auf B an (die Unterhaltung rückt nach oben): A bleibt gewählt
-        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
-        try:
-            res = m.js(LOESCH_JS + r"""
+    # Liste über zwei Ordner, in denen verschiedene Mails dieselben Nummern (messageKey) tragen: „eins“ a=1, b=2, c=3, „zwei“
+    # k=1, z=2; neueste oben k, z, b, c, a. Art: Suchordner flach, Suchordner als Unterhaltungen oder Sammelordner „Alle
+    # Eingänge“ (Unterhaltungen; seine Ordner zeigen dafür auf die zwei Testordner und werden danach zurückgestellt)
+    nummern_js = LOESCH_JS + r"""
           const out = {};
-          const lageSort = async (name, faeden) => {
+          const { SmartMailboxUtils } = ChromeUtils.importESModule("resource:///modules/SmartMailboxUtils.sys.mjs");
+          const aufraeumen = [];
+          const lageNr = async (name, art) => {
             const T = name + lnr(), t0 = Date.now() - 3600000, um = n => new Date(t0 - n * 60000);
             const brief = (key, n, ref) => ({ id: `${T}-${key}`, from: "Lena Probe <lena@example.invalid>", subject: `${T} ${key}`, date: um(n), read: true, ...(ref ? { ref: `${T}-${ref}` } : {}) });
-            // neueste oben: k, z, b, c, a; nach dem Umdrehen: a, c, b, z, k – die Nummern 1 und 2 stehen dann zuerst in „eins“
             const f1 = await folder(T + "-1", [brief("a", 40), brief("b", 20), brief("c", 30)]);
             const f2 = await folder(T + "-2", [brief("k", 0), brief("z", 10)]);
-            const vf = VirtualFolderHelper.createNewVirtualFolder(T + "-S", root, [f1, f2], `AND (subject,contains,${T})`, false).virtualFolder;
-            a3.displayFolder(vf.URI);
-            await bis(() => a3.gFolder?.URI == vf.URI && V()?.rowCount > 0 && !a3.gViewWrapper.searching, "Suchordner " + T, 10000);
+            let vf;
+            if (art == "eingaenge") {
+              vf = SmartMailboxUtils.getSmartMailbox().rootFolder.getFolderWithFlags(Ci.nsMsgFolderFlags.Inbox);
+              const modi = a3.folderPane.activeModes;
+              if (!modi.includes("smart")) { a3.folderPane.activeModes = [...modi, "smart"]; await ruhig(800); }
+              if (a3.gFolder?.URI == vf.URI) { a3.displayFolder(list.URI); await ruhig(500); }
+              const huelle = VirtualFolderHelper.wrapVirtualFolder(vf), alt = huelle.searchFolders;
+              aufraeumen.unshift(async () => { a3.displayFolder(list.URI); await ruhig(500); huelle.searchFolders = alt; huelle.cleanUpMessageDatabase(); a3.folderPane.activeModes = modi; await ruhig(500); });
+              huelle.searchFolders = [f1, f2]; huelle.cleanUpMessageDatabase();
+            } else {
+              vf = VirtualFolderHelper.createNewVirtualFolder(T + "-S", root, [f1, f2], `AND (subject,contains,${T})`, false).virtualFolder;
+            }
+            for (let i = 0; i < 10 && a3.gFolder?.URI != vf.URI; i++) { a3.displayFolder(vf.URI); await ruhig(300); }
+            await bis(() => a3.gFolder?.URI == vf.URI && V()?.rowCount > 0 && !a3.gViewWrapper.searching, `Liste ${art} ${T}`, 10000);
             await asCards();
-            if (faeden) a3.gViewWrapper.showThreaded = true; else a3.gViewWrapper.showUnthreaded = true;
+            if (art == "flach") a3.gViewWrapper.showUnthreaded = true; else a3.gViewWrapper.showThreaded = true;
             a3.gViewWrapper.sort("dateCol", Ci.nsMsgViewSortOrder.descending);
-            await bis(() => V()?.rowCount == 5, "fünf Zeilen " + T, 5000); await ruhig(800);
+            await bis(() => V()?.rowCount == 5, `fünf Zeilen ${art} ${T}`, 5000); await ruhig(800);
             const ort = h => h?.folder == f1 ? "eins" : h?.folder == f2 ? "zwei" : h?.folder == muell ? "papierkorb" : "?";
             const name1 = h => kurz(h)?.slice(T.length + 1) ?? "?";
             const wer = h => h ? `${name1(h)}:${ort(h)}#${h.messageKey}` : null;
@@ -4222,51 +4230,79 @@ def loeschen_checks(m, results):
             const zeile = key => [...Array(V().rowCount).keys()].find(k => name1(hAt(k)) == key) ?? -1;
             const inhalt = f => ids(f).filter(x => x?.startsWith(T + "-")).map(x => x.slice(T.length + 1));
             const stand = () => ({ eins: inhalt(f1), zwei: inhalt(f2), papierkorb: inhalt(muell) });
-            return { T, f1, f2, brief, wer, gewaehlt, reihe, zeile, stand }; };
-          for (const [art, faeden] of [["flach", false], ["unterhaltungen", true]]) {
-            const L = await lageSort("LoS", faeden), r = out[art] = { vorher: L.stand(), reiheVor: L.reihe() };
-            await klickAuf(L.zeile("k")); await klickAuf(L.zeile("z"), { shiftKey: true }); await ruhig(500);
-            r.davor = L.gewaehlt();
-            a3.threadPane.onSortChanged({ column: "dateCol" }); await ruhig(1000);
-            r.reiheNach = L.reihe(); r.nach = L.gewaehlt();
-            r.rechts = a3.messagePane?.multiMessageBrowser?.hidden === false ? "Mehrfachansicht: " + [...a3.messagePane.multiMessageBrowser.contentDocument.querySelectorAll("#messageList .subject, #messageList .item-subject")].map(x => x.textContent.trim().slice(L.T.length + 1)).join(",") : L.wer(gezeigt());
-            baum.table.body.focus(); await ruhig(200);
-            const fragen = rueckfragen(true);
-            try { tastatur()("Delete", "Delete", 46);
-              const vorher = r.vorher.eins.length + r.vorher.zwei.length;
-              r.entf = !!(await until(() => { const s = L.stand(); return s.eins.length + s.zwei.length < vorher; }, 6000)); await ruhig(1200);
-            } finally { fragen.ende(); }
-            r.fragen = fragen.texte; r.stand = L.stand();
-            baum.selectedIndex = -1; await ruhig(300);
-          }
-          { const L = await lageSort("LoE", true), r = out.ankunft = { reiheVor: L.reihe() };
-            await klickAuf(L.zeile("a")); await until(() => L.wer(gezeigt())?.startsWith("a:"), 5000); await ruhig(500);
-            r.davor = L.gewaehlt(); r.rechtsDavor = L.wer(gezeigt());
-            L.f1.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(raw(L.brief("n", -10, "b")));
-            r.da = !!(await until(() => L.f1.getTotalMessages(false) == 4 && V().getFlagsAt(L.zeile("b")) & 0x40000000, 6000)); await ruhig(1200);
-            r.reiheNach = L.reihe(); r.nach = L.gewaehlt(); r.rechts = L.wer(gezeigt());
-            baum.selectedIndex = -1; await ruhig(300);
-          }
+            // echte Entf-Taste; Rückfragen werden bestätigt und genannt
+            const entf = async r => { baum.table.body.focus(); await ruhig(200);
+              const zahl = () => { const x = stand(); return x.eins.length + x.zwei.length; }, n0 = zahl(), fragen = rueckfragen(true);
+              try { tastatur()("Delete", "Delete", 46); r.entf = !!(await until(() => zahl() < n0, 6000)); await ruhig(1200); } finally { fragen.ende(); }
+              r.fragen = fragen.texte; r.stand = stand(); baum.selectedIndex = -1; await ruhig(300); };
+            return { T, f1, f2, vf, brief, wer, gewaehlt, reihe, zeile, stand, entf }; };
+"""
+
+    def sort_multi_ordner():
+        # K und Z wählen (Klick, Umschalt+Klick), über den Spaltenkopf umsortieren, Entf: gewählt bleiben genau K und Z (Ordner
+        # und Nummer), nur sie liegen danach im Papierkorb. Nach dem Umdrehen stehen die Nummern 1 und 2 zuerst in „eins“
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js(nummern_js + r"""
+          try {
+            for (const art of ["flach", "unterhaltungen", "eingaenge"]) {
+              const L = await lageNr("LoS", art), r = out[art] = { reiheVor: L.reihe() };
+              await klickAuf(L.zeile("k")); await klickAuf(L.zeile("z"), { shiftKey: true }); await ruhig(500);
+              r.davor = L.gewaehlt();
+              a3.threadPane.onSortChanged({ column: "dateCol" }); await ruhig(1000);
+              r.reiheNach = L.reihe(); r.nach = L.gewaehlt();
+              await L.entf(r);
+            }
+          } finally { for (const f of aufraeumen) await f(); }
           return out;""")
         finally:
             m.cmd("WebDriver:SetTimeouts", {"script": 30000})
-        bad = []
-        for art in ("flach", "unterhaltungen"):
+        bad, soll = [], ["k:zwei#1", "z:zwei#2"]
+        for art in ("flach", "unterhaltungen", "eingaenge"):
             r = res.get(art) or {}
-            soll = ["k:zwei#1", "z:zwei#2"]
             if r.get("davor") != soll or r.get("reiheNach") != (r.get("reiheVor") or [])[::-1]:
                 bad.append(f"{art}: Aufbau")
             if r.get("nach") != soll:
                 bad.append(f"{art}: gewählt {r.get('nach')} statt {soll}")
             if not r.get("entf") or r.get("stand") != {"eins": ["a", "b", "c"], "zwei": [], "papierkorb": ["k", "z"]}:
                 bad.append(f"{art}: nach Entf {r.get('stand')}")
-        r = res.get("ankunft") or {}
-        if r.get("davor") != ["a:eins#1"] or not r.get("da") or r.get("reiheNach") == r.get("reiheVor"):
-            bad.append("ankunft: Aufbau")
-        if r.get("nach") != ["a:eins#1"] or r.get("rechts") != "a:eins#1":
-            bad.append(f"ankunft: gewählt {r.get('nach')}, rechts {r.get('rechts')}")
         return not bad, f"{bad} {res}"
     check("Mail löschen nach Umsortieren: in einer Liste über mehrere Ordner mit gleichen Nummern bleiben bei Mehrfachauswahl genau die gewählten Mails gewählt, Entf löscht nur sie", sort_multi_ordner, results)
+
+    def ankunft_multi_ordner():
+        # A (bzw. C und A) ist gewählt, in „eins“ kommt eine Antwort auf B an, ihre Unterhaltung rückt nach oben: gewählt
+        # bleiben genau dieselben Mails (nicht K mit derselben Nummer wie A), rechts steht weiter A, Entf löscht nur sie
+        m.cmd("WebDriver:SetTimeouts", {"script": 150000})
+        try:
+            res = m.js(nummern_js + r"""
+          try {
+            for (const [name, art, mehrere] of [["einzeln", "unterhaltungen", false], ["mehrere", "unterhaltungen", true],
+              ["flach", "flach", true], ["eingaenge", "eingaenge", false], ["eingaenge-mehrere", "eingaenge", true]]) {
+              const L = await lageNr("LoE", art), r = out[name] = { reiheVor: L.reihe() };
+              if (mehrere) { await klickAuf(L.zeile("c")); await klickAuf(L.zeile("a"), { shiftKey: true }); }
+              else { await klickAuf(L.zeile("a")); await until(() => L.wer(gezeigt())?.startsWith("a:"), 5000); }
+              await ruhig(500); r.davor = L.gewaehlt();
+              L.f1.QueryInterface(Ci.nsIMsgLocalMailFolder).addMessage(raw(L.brief("n", -10, "b")));
+              r.da = !!(await until(() => L.f1.getTotalMessages(false) == 4 && (L.zeile("n") >= 0 || V().getFlagsAt(L.zeile("b")) & 0x40000000), 6000)); await ruhig(1200);
+              r.reiheNach = L.reihe(); r.nach = L.gewaehlt(); if (!mehrere) r.rechts = L.wer(gezeigt());
+              await L.entf(r);
+            }
+          } finally { for (const f of aufraeumen) await f(); }
+          return out;""")
+        finally:
+            m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+        bad = []
+        for name in ("einzeln", "mehrere", "flach", "eingaenge", "eingaenge-mehrere"):
+            r, mehrere = res.get(name) or {}, name not in ("einzeln", "eingaenge")
+            soll = ["a:eins#1", "c:eins#3"] if mehrere else ["a:eins#1"]
+            if r.get("davor") != soll or not r.get("da") or r.get("reiheNach") == r.get("reiheVor"):
+                bad.append(f"{name}: Aufbau")
+            if r.get("nach") != soll or (not mehrere and r.get("rechts") != "a:eins#1"):
+                bad.append(f"{name}: gewählt {r.get('nach')} statt {soll}, rechts {r.get('rechts')}")
+            if not r.get("entf") or r.get("stand") != {"eins": ["b", "n"] if mehrere else ["b", "c", "n"], "zwei": ["k", "z"], "papierkorb": ["a", "c"] if mehrere else ["a"]}:
+                bad.append(f"{name}: nach Entf {r.get('stand')}")
+        return not bad, f"{bad} {res}"
+    check("Mail löschen nach neuer Antwort: in einer Liste über mehrere Ordner mit gleichen Nummern bleiben genau die gewählten Mails gewählt, wenn eine Unterhaltung nach oben rückt, Entf löscht nur sie", ankunft_multi_ordner, results)
 
 
 def reading_checks(m, results):

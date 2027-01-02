@@ -23,7 +23,7 @@
 <p align="center">
   <a href="https://github.com/sruf79/halo-spaces/releases/latest"><b>Download the latest version</b></a>
   &nbsp;·&nbsp; <a href="#installation">Installation</a>
-  &nbsp;·&nbsp; <a href="#whats-new-in-3680">What's new</a>
+  &nbsp;·&nbsp; <a href="#whats-new-in-3690">What's new</a>
 </p>
 
 halo.spaces is **one package** for Thunderbird 153 or newer: the design, its own
@@ -223,6 +223,32 @@ in **Settings → halo.spaces** (including the light and motion in the glass tub
 Changes take effect right away unless noted.
 
 ---------------------------------------------------------------
+
+## What's new in 3.69.0
+
+- **Account problems at a glance**: a gray warning triangle appears next to an account in the folder list when you are offline, the connection or sign-in fails, or the mailbox is almost full. Click it to see the reason and to try again or open the account settings. Calendars that cannot be read or saved show the same triangle
+- **Progress in the sidebar**: checking for mail, sending from the Outbox, importing and archiving show a small progress bar at the bottom of the sidebar
+- **Calendar**: "Add Invitees…" in the quick event window now opens only the "Invite Attendees" window, and your entries stay open. Before an invitation goes out, halo.spaces asks whether to send it; "Don't Send" saves the event without inviting anyone
+- **Calendar**: the quick event window points to the title of the new event
+- **Remote content**: when a message contains blocked remote content, a quiet line above the message offers "Load Remote Content", with more choices behind the arrow
+- **Conversation**: the line "On … wrote:" now folds away together with the quoted text, and the button reads "See More from" followed by the name of the person quoted
+- **Conversation**: ⌥↓ and ⌥↑ (Alt on Windows and Linux) select the next or previous message card; Esc clears the selection
+- **Zoom**: zooming a message briefly shows the zoom level, and ⌘+, ⌘− and ⌘0 now also zoom the message cards of a conversation
+- **Plain text messages**: quoted text and signatures are gray, each quote level has the same gray bar, and lines are no longer too long to read comfortably
+- **Message view**: the scroll bar now has its own strip at the right edge instead of covering the text
+- **Tags**: the five standard tags have clearer colors in light and dark mode, with new symbols in the message list and softer labels in the message header
+- **Mailing lists**: after you click "Unsubscribe", the button disappears for that message
+- **Folder list**: while you drag a folder, account or rule, a line shows where it will land, and the folder you moved stays selected
+- **Tasks**: three states (open, In Progress and Completed) replace the progress percentage, on the cards and on the Kanban board; canceled tasks appear in gray under "Completed"
+- **Tasks**: when you type a date in the details, Return saves it right away, and the list no longer jumps while you edit a task
+- **Compose**: the status bar is gone; a small capsule above the text shows when a message is being saved or sent. In narrow windows, the » menu now includes priority and encryption with working choices
+- **Archive Account Locally**: a folder that Thunderbird is still downloading is no longer reported as not copied, and accounts whose state cannot be confirmed with the server no longer get a check mark
+- **Search**: a search is kept when you switch tabs right after typing
+- **Toolbar**: the mail buttons no longer jump when Thunderbird starts, and the message list follows smoothly when you show or hide the sidebar
+- **Window**: after you enlarge the main window, you can make it as narrow as before again
+- **Scrolling**: lists, messages and the Today Pane show one soft shadow below the toolbar instead of a line; in the Today Pane the date stays in view while you scroll through a day
+- **Windows and Linux**: "Activity" is now in the Window menu, as on the Mac
+- **Language**: clearer and more consistent texts in German, French, Spanish and Italian
 
 ## What's new in 3.68.0
 

@@ -27630,6 +27630,119 @@ def server_checks(m, results):
             return ok, f"{res} gesendet: {len(got)}"
         check("Testkonto: Später senden – Auftrag einer anderen Fassung nur auf der Platte (Update ohne Neustart, Ersatzweg): wird nachgelesen, zur Zeit genau eine Mail, Dateien und Entwurf weg, kein Hinweis", geraet_a9d, results)
 
+        # Mitschreiben, ob eine Mail beim Fortschritt „100 % gesendet, 0 % kopiert“ schon aus dem Postausgang gelöscht ist
+        # (darauf verlässt sich watchSending: liegt sie noch dort, gilt Thunderbirds Löschen als gescheitert)
+        ordnung_js = r"""
+              const sendLater = Cc["@mozilla.org/messengercompose/sendlater;1"].getService(Ci.nsIMsgSendLater);
+              const mitschreiben = () => { let cur = null; w.__mcNochDa = [];
+                w.__mcOrdnung = { onStartSending() {}, onMessageStartSending: (i, n, hdr) => { cur = hdr; },
+                  onMessageSendProgress: (i, n, sent, copied) => { if (cur && sent == 100 && copied == 0) { w.__mcNochDa.push(cur.folder.msgDatabase.containsKey(cur.messageKey)); cur = null; } },
+                  onMessageSendError() {}, onStopSending() {} };
+                sendLater.addListener(w.__mcOrdnung); };
+        """
+
+        def postausgang_alt():
+            # Geplante Mail wird geändert, während die alte Fassung (früherer Ablageversuch) im Postausgang liegt; danach
+            # „Send Unsent Messages“. Fall „vorher“: die alte Fassung liegt schon beim Öffnen dort. Fall „dabei“: sie kommt
+            # erst an, wenn das Fenster offen ist. Der Nutzer ändert den Text, wählt Thunderbirds „Später senden“ und sendet
+            # den Postausgang. Fall „regulaer“: eine geplante Mail geht zur Zeit hinaus, „Send Unsent“ schickt sie nicht
+            # noch einmal. Überall genau eine Zustellung (Fallnamen ohne Umlaute: der Betreff wird beim Server wörtlich gesucht). Entwürfe in den Lokalen Ordnern (offline bearbeitbar)
+            m.cmd("WebDriver:SetTimeouts", {"script": 90000})
+            before = len(servers.smtp.sent)
+            sent = lambda n: [g for g in servers.smtp.sent[before:] if f"Halo Postausgang {n}" in g[2]]
+            js = geraet_js + ordnung_js + r"""
+              ident[draftProp] = lokal.URI;
+              // beim Online-Gehen fragte Thunderbird „ungesendete Nachrichten senden?“ (offline.send.unsent_messages 0): 2 = nie,
+              // gesendet wird hier allein mit „Send Unsent Messages“
+              const offline = an => { w.__mcManage ??= Services.io.manageOfflineStatus; Services.io.manageOfflineStatus = false;
+                Services.prefs.setIntPref("offline.send.unsent_messages", 2); Services.io.offline = an; };
+              const anzahl = t => (post() || []).filter(x => x == t).length;
+            """
+            res = {}
+            try:
+                for fall in ("vorher", "dabei"):
+                    r = res[fall] = m.js(js + r"""
+                      const fall = %s, TITEL = "Halo Postausgang " + fall, out = {};
+                      hinweise.length = 0;
+                      const neu = await verfassen(TITEL, "Alter Text."), at = Date.now() + 8000;
+                      SL.schedule(neu, new Date(at)); await bis(() => neu.closed, "geplant", 20000);
+                      const h = await bis(() => geplant(lokal, TITEL)[0], "geplanter Entwurf", 10000), job = SL.jobFor(h);
+                      await bis(() => !SL.busy, "keine Runde läuft", 20000);
+                      offline(true);
+                      out.vorDerZeit = Date.now() < at;
+                      await wait(Math.max(0, at + 500 - Date.now())); await runde();
+                      const alt = SL.withDate(await SL.readJob(job), job.at);
+                      const ablegen = async () => { await SL.queueRaw(alt, SL.outbox(), job); };
+                      let cw;
+                      if (fall == "vorher") {
+                        await ablegen(); out.altLag = anzahl(TITEL);
+                        cw = await oeffne(lokal, h);
+                        await until(() => !anzahl(TITEL), 8000);
+                      } else {
+                        cw = await oeffne(lokal, h);
+                        await bis(() => cw.__mcPlan, "Fenster kennt die Planung", 8000);
+                        await ablegen(); out.altLag = anzahl(TITEL);
+                      }
+                      await ruhig(1000);
+                      const body = cw.document.getElementById("messageEditor").contentDocument.body;
+                      body.textContent = "Neuer Text."; cw.gContentChanged = true;
+                      cw.goDoCommand("cmd_sendLater");
+                      out.zu = !!(await until(() => cw.closed, 20000));
+                      await until(() => anzahl(TITEL) == 1 && !SL.jobs.has(job.id), 8000);
+                      out.vorSenden = anzahl(TITEL);
+                      mitschreiben();
+                      offline(false); await ruhig(500);
+                      w.SendUnsentMessages();
+                      await until(() => !sendLater.sendingMessages && !anzahl(TITEL), 20000);
+                      return out;""" % json.dumps(fall))
+                    warte_smtp(lambda: sent(fall))
+                    time.sleep(5)  # feste Wartezeit: es soll keine zweite Mail nachkommen
+                    r["nachher"] = m.js(js + r"""
+                      const TITEL = "Halo Postausgang " + %s;
+                      await runde(); w.SendUnsentMessages(); await ruhig(1000);
+                      await until(() => !sendLater.sendingMessages, 10000);
+                      return { post: anzahl(TITEL), entwurf: alle(lokal, TITEL).filter(h => !(h.flags & Ci.nsMsgMessageFlags.Expunged)).length,
+                               auftraege: SL.jobs.size, hinweise: [...hinweise], nochDa: w.__mcNochDa };""" % json.dumps(fall))
+                    time.sleep(3)  # feste Wartezeit: auch das zweite „Send Unsent“ schickt nichts
+                    m.js(js + "sendLater.removeListener(w.__mcOrdnung); return 1;")
+                r = res["regulaer"] = m.js(js + r"""
+                  const TITEL = "Halo Postausgang regulaer";
+                  hinweise.length = 0; mitschreiben();
+                  const neu = await verfassen(TITEL, "Neuer Text."), at = Date.now() + 5000;
+                  SL.schedule(neu, new Date(at)); await bis(() => neu.closed, "geplant", 20000);
+                  await bis(() => Date.now() > at, "Sendezeit", 8000); await runde();
+                  await until(() => w.__mcNochDa.length && !sendLater.sendingMessages, 20000);
+                  return {};""")
+                warte_smtp(lambda: sent("regulaer"))
+                r["nachher"] = m.js(js + r"""
+                  const TITEL = "Halo Postausgang regulaer";
+                  await runde(); w.SendUnsentMessages(); await ruhig(1000);
+                  await until(() => !sendLater.sendingMessages, 10000);
+                  return { post: anzahl(TITEL), entwurf: alle(lokal, TITEL).filter(h => !(h.flags & Ci.nsMsgMessageFlags.Expunged)).length,
+                           auftraege: SL.jobs.size, hinweise: [...hinweise], nochDa: w.__mcNochDa };""")
+                time.sleep(5)  # feste Wartezeit: es soll keine zweite Mail nachkommen
+            finally:
+                m.js(js + r"""
+                  offline(false); Services.io.manageOfflineStatus = w.__mcManage; delete w.__mcManage;
+                  Services.prefs.clearUserPref("offline.send.unsent_messages");
+                  if (w.__mcOrdnung) { try { sendLater.removeListener(w.__mcOrdnung); } catch {} }
+                  delete w.__mcOrdnung; delete w.__mcNochDa;
+                  for (const x of [...Services.wm.getEnumerator("msgcompose")]) { x.gContentChanged = false; x.close(); }
+                  for (const j of [...(SL.jobs?.values() || [])]) await SL.dropJob(j);
+                  for (const o of [lokal, SL.outbox()]) { const rest = [...o.msgDatabase.enumerateMessages()].filter(h => /^Halo Postausgang/.test(h.mime2DecodedSubject));
+                    if (rest.length) o.deleteMessages(rest, null, true, false, null, false); }
+                  hinweiseAus();
+                  return await cleanup("Halo Postausgang regulaer");""")
+                m.cmd("WebDriver:SetTimeouts", {"script": 30000})
+            nachher = {"post": 0, "entwurf": 0, "auftraege": 0, "hinweise": [], "nochDa": [False]}
+            ok = (all(res[f].get("nachher") == nachher for f in ("vorher", "dabei", "regulaer"))
+                  and all(res[f].get("vorDerZeit") and res[f].get("altLag") == 1 and res[f].get("zu") and res[f].get("vorSenden") == 1
+                          for f in ("vorher", "dabei"))
+                  and all(len(sent(f)) == 1 and "Neuer Text." in sent(f)[0][2] and "Alter Text." not in sent(f)[0][2]
+                          and "x-halo-" not in sent(f)[0][2].lower() for f in ("vorher", "dabei", "regulaer")))
+            return ok, f"{res} gesendet: { {f: len(sent(f)) for f in ('vorher', 'dabei', 'regulaer')} }"
+        check("Testkonto: Später senden – geänderte Mail, alte Fassung noch im Postausgang, dann „Send Unsent Messages“: genau eine Zustellung mit neuem Text; beim Fortschritt ist die Mail schon gelöscht", postausgang_alt, results)
+
         def geraet_a10():
             # A10 – U2pOc, Kontextmenü „Send“ im Postausgang (Menüpunkt selbst ausgelöst). (a) online, mit „Später senden“
             # zurückgehaltene Mail: geht hinaus. (b) offline, Mail im Postausgang (wie nach einem Netzfehler, ohne
